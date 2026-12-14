@@ -75,9 +75,6 @@ public class RavengardConfig {
 	public boolean mostValuableHighlightEnabled = true;
 
 	@SerialEntry
-	public List<String> bestiaryFound = new ArrayList<>();
-
-	@SerialEntry
 	public boolean bestiaryMessages = true;
 
 	@SerialEntry
@@ -413,15 +410,6 @@ public class RavengardConfig {
 							.description(OptionDescription.of(Component.translatable("ravengard-plus.config.bestiary_messages.description")))
 							.binding(true, () -> config.bestiaryMessages, value -> config.bestiaryMessages = value)
 							.controller(BooleanControllerBuilder::create)
-							.build())
-					.option(ButtonOption.createBuilder()
-							.name(Component.translatable("ravengard-plus.config.bestiary_reset"))
-							.text(Component.translatable("ravengard-plus.config.clear"))
-							.description(OptionDescription.of(Component.translatable("ravengard-plus.config.bestiary_reset.description")))
-							.action((screen, button) -> {
-								config.bestiaryFound.clear();
-								HANDLER.save();
-							})
 							.build())
 					.build());
 		}

@@ -13,11 +13,15 @@ import com.seniors.ravengardplus.client.item.IgnoredItems;
 import com.seniors.ravengardplus.client.minimap.MinimapReader;
 import com.seniors.ravengardplus.client.ping.PingWheel;
 import com.seniors.ravengardplus.client.bestiary.Bestiary;
+import com.seniors.ravengardplus.client.bestiary.CreatureRenderer;
+import com.seniors.ravengardplus.client.telemetry.ItemCatalog;
+import com.seniors.ravengardplus.client.telemetry.UploadQueue;
 import com.seniors.ravengardplus.client.team.TeammateGlowTracker;
 import com.seniors.ravengardplus.client.telemetry.Telemetry;
 import com.seniors.ravengardplus.client.update.UpdateChecker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -66,6 +70,7 @@ public class RavengardPlusClient implements ClientModInitializer {
 					category
 			)));
 			ClientTickEvents.END_CLIENT_TICK.register(Bestiary::tick);
+			PictureInPictureRendererRegistry.register(context -> new CreatureRenderer());
 		}
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(
@@ -85,6 +90,8 @@ public class RavengardPlusClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(DoorTracker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(PingWheel::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(UpdateChecker::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(ItemCatalog::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(client -> UploadQueue.tick());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RavengardConfig config = RavengardConfig.HANDLER.instance();
 			Inventory inventory = client.player == null ? null : client.player.getInventory();

@@ -11,6 +11,8 @@
 		"TeammateGlowMixin",
 		"DoorGlowMixin",
 		"ItemDisplayAccessor",
+		"DisplayAccessor",
+		"GuiRenderStateAccessor",
 		"TextDisplayAccessor",
 		"BossHealthOverlayAccessor",
 		"MouseHandlerMixin",

@@ -1,13 +1,13 @@
 package com.seniors.ravengardplus.client.ping;
 
 import com.seniors.ravengardplus.client.ScreenCompat;
+import com.seniors.ravengardplus.client.VersionCompat;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.minimap.MinimapReader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -176,7 +176,7 @@ public final class PingWheel {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(centerX, centerY);
 		graphics.pose().scale(scale, scale);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, WHEEL, -WHEEL_SIZE / 2, -WHEEL_SIZE / 2, WHEEL_SIZE, WHEEL_SIZE);
+		VersionCompat.blitSprite(graphics, WHEEL, -WHEEL_SIZE / 2, -WHEEL_SIZE / 2, WHEEL_SIZE, WHEEL_SIZE);
 
 		Option selected = selected();
 		Option[] options = Option.values();
@@ -185,24 +185,24 @@ public final class PingWheel {
 			double angle = -Math.PI / 2 + index * Math.PI * 2 / options.length;
 			int x = (int) Math.round(Math.cos(angle) * SLOT_RADIUS);
 			int y = (int) Math.round(Math.sin(angle) * SLOT_RADIUS);
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, option == selected ? SLOT_SELECTED : SLOT,
+			VersionCompat.blitSprite(graphics, option == selected ? SLOT_SELECTED : SLOT,
 					x - SLOT_SIZE / 2, y - SLOT_SIZE / 2, SLOT_SIZE, SLOT_SIZE);
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, option.icon,
+			VersionCompat.blitSprite(graphics, option.icon,
 					x - option.iconWidth / 2, y - option.iconHeight / 2, option.iconWidth, option.iconHeight);
 		}
 
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HUB, -HUB_SIZE / 2, -HUB_SIZE / 2, HUB_SIZE, HUB_SIZE);
+		VersionCompat.blitSprite(graphics, HUB, -HUB_SIZE / 2, -HUB_SIZE / 2, HUB_SIZE, HUB_SIZE);
 		if (selected != null) {
 			graphics.pose().pushMatrix();
 			graphics.pose().rotate((float) (Math.atan2(cursorY, cursorX) + Math.PI / 2));
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, POINTER, -3, -POINTER_RADIUS - 3, 7, 5);
+			VersionCompat.blitSprite(graphics, POINTER, -3, -POINTER_RADIUS - 3, 7, 5);
 			graphics.pose().popMatrix();
 		}
 
 		Component label = label(selected);
 		int labelWidth = font.width(label) + 16;
 		int labelY = WHEEL_SIZE / 2 + 4;
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, LABEL, -labelWidth / 2, labelY, labelWidth, LABEL_HEIGHT);
+		VersionCompat.blitSprite(graphics, LABEL, -labelWidth / 2, labelY, labelWidth, LABEL_HEIGHT);
 		graphics.centeredText(font, label, 0, labelY + 3, selected == null ? 0xFFAAAAAA : 0xFFFFFFFF);
 		graphics.pose().popMatrix();
 	}

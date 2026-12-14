@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.telemetry;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -11,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,13 +23,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public final class Telemetry {
-	// Placeholder until there's a real domain. Override it with -Dravengardplus.telemetry.url=...
-	public static final String DEFAULT_URL = "https://ravengard.sshost.club";
 	static final String ID_FILE = "anonymous-id.txt";
 	private static final Duration TIMEOUT = Duration.ofSeconds(5);
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -72,8 +74,53 @@ public final class Telemetry {
 		}
 	}
 
+	// Results arrive on the render thread, null when the request failed
+	public static void post(String path, JsonObject fields, Consumer<JsonObject> onResult) {
+		Minecraft client = Minecraft.getInstance();
+		UUID accountId = client.getUser().getProfileId();
+		boolean anonymous = RavengardConfig.HANDLER.instance().anonymousTelemetry;
+		EXECUTOR.execute(() -> {
+			JsonObject result = run(telemetry -> {
+				JsonObject body = fields.deepCopy();
+				body.addProperty("uuid", telemetry.playerId(accountId, anonymous));
+				body.addProperty("anonymous", anonymous);
+				body.addProperty("modVersion", modVersion);
+				return telemetry.postJson(path, body.toString());
+			});
+			client.execute(() -> onResult.accept(result));
+		});
+	}
+
+	public static void fetchBestiary(Consumer<JsonArray> onResult) {
+		Minecraft client = Minecraft.getInstance();
+		UUID accountId = client.getUser().getProfileId();
+		boolean anonymous = RavengardConfig.HANDLER.instance().anonymousTelemetry;
+		EXECUTOR.execute(() -> {
+			JsonArray creatures = run(telemetry -> {
+				JsonObject body = new JsonObject();
+				body.addProperty("uuid", telemetry.playerId(accountId, anonymous));
+				return telemetry.postJson("/v1/bestiary/list", body.toString()).getAsJsonArray("creatures");
+			});
+			client.execute(() -> onResult.accept(creatures));
+		});
+	}
+
+	private String playerId(UUID accountId, boolean anonymous) throws IOException, InterruptedException {
+		return anonymous ? anonymousId() : accountId.toString();
+	}
+
+	private JsonObject postJson(String path, String body) throws IOException, InterruptedException {
+		Response response = transport.post(path, body);
+		expectSuccess(response, path);
+		try {
+			return JsonParser.parseString(response.body()).getAsJsonObject();
+		} catch (RuntimeException e) {
+			throw new IOException("Bad response from " + path, e);
+		}
+	}
+
 	String sendLaunch(UUID accountId, boolean anonymous, String modVersion, String loader, String minecraftVersion) throws IOException, InterruptedException {
-		String id = anonymous ? anonymousId() : accountId.toString();
+		String id = playerId(accountId, anonymous);
 		String body = launchBody(id, anonymous, modVersion, loader, minecraftVersion);
 		Response response = transport.post("/v1/launch", body);
 		if (anonymous && isUnknownAnonymous(response)) {
@@ -179,10 +226,24 @@ public final class Telemetry {
 
 	private static Telemetry instance() throws IOException {
 		if (instance == null) {
-			String url = System.getProperty("ravengardplus.telemetry.url", DEFAULT_URL).replaceAll("/+$", "");
+			String url = System.getProperty("ravengardplus.telemetry.url", bundledUrl()).replaceAll("/+$", "");
+			if (url.isEmpty()) {
+				throw new IOException("No telemetry server in this build");
+			}
 			instance = new Telemetry(new HttpTransport(url, "RavengardPlus/" + modVersion), dataDirectory());
 		}
 		return instance;
+	}
+
+	private static String bundledUrl() throws IOException {
+		try (InputStream stream = Telemetry.class.getResourceAsStream("/ravengardplus/telemetry.properties")) {
+			if (stream == null) {
+				return "";
+			}
+			Properties properties = new Properties();
+			properties.load(stream);
+			return properties.getProperty("url", "");
+		}
 	}
 
 	// Outside the game folder, so the anonymous id survives mod and Minecraft updates.

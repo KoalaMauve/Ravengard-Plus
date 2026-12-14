@@ -3,19 +3,21 @@ package com.seniors.ravengardplus.client.bestiary;
 import com.seniors.ravengardplus.client.bestiary.BestiaryCatalog.Creature;
 import com.seniors.ravengardplus.client.bestiary.BestiaryCatalog.Type;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.seniors.ravengardplus.client.mixin.GuiRenderStateAccessor;
+import com.seniors.ravengardplus.client.VersionCompat;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
+import net.minecraft.util.FormattedCharSequence;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 
-public class BestiaryScreen extends Screen {
+public class BestiaryScreen extends BestiaryScreenBase {
 	private static final int PAD = 12;
 	private static final int GAP = 4;
 	private static final int TILE = 24;
@@ -36,6 +38,11 @@ public class BestiaryScreen extends Screen {
 	private static final int HEIGHT = PAD + STAGE_HEIGHT + GAP + PLATE_HEIGHT + PAD;
 	private static final int PORTRAIT_SCALE = 6;
 	private static final int RANK_SIZE = 6;
+	private static final float MODEL_FILL = 0.9F;
+	private static final float MODEL_TILT_SIN = (float) Math.sin(Math.toRadians(CreatureRenderer.TILT_DEGREES));
+	private static final long MODEL_TURN_MILLIS = 12_000;
+	// A three quarter view shows more of a creature than its front or side
+	private static final float TILE_ANGLE = -30;
 
 	private static final int TEXT = 0xFFE6E8F0;
 	private static final int SECONDARY = 0xFFB6C1CC;
@@ -66,6 +73,8 @@ public class BestiaryScreen extends Screen {
 	private static String lastSelected;
 
 	private List<Creature> shown = List.of();
+	// The server's list can arrive after the screen opens, the grid is rebuilt when it does
+	private List<Creature> source;
 	private Filter filter = lastFilter;
 	private Creature selected;
 	private int gridScroll;
@@ -102,6 +111,7 @@ public class BestiaryScreen extends Screen {
 		left = (width - WIDTH) / 2;
 		top = (height - HEIGHT) / 2 + 4;
 		BestiaryCatalog.reload(minecraft);
+		Bestiary.refresh(false);
 		applyFilter(filter);
 	}
 
@@ -119,8 +129,9 @@ public class BestiaryScreen extends Screen {
 
 	private void applyFilter(Filter next) {
 		filter = next;
+		source = Bestiary.creatures(minecraft);
 		List<Creature> list = new ArrayList<>();
-		for (Creature creature : BestiaryCatalog.all(minecraft)) {
+		for (Creature creature : Bestiary.creatures(minecraft)) {
 			if (filter.accepts(creature)) {
 				list.add(creature);
 			}
@@ -155,20 +166,28 @@ public class BestiaryScreen extends Screen {
 		} else if (rowTop + TILE > gridScroll + GRID_HEIGHT) {
 			gridScroll = rowTop + TILE - GRID_HEIGHT;
 		}
-		gridScroll = Mth.clamp(gridScroll, 0, maxGridScroll());
+		gridScroll = Math.clamp(gridScroll, 0, maxGridScroll());
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, FRAME, left, top, WIDTH, HEIGHT);
+	protected void extractScreen(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		VersionCompat.blitSprite(graphics, FRAME, left, top, WIDTH, HEIGHT);
 
 		int titleWidth = font.width(title) + 24;
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, TITLE, left + (WIDTH - titleWidth) / 2, top - 8, titleWidth, 16);
+		VersionCompat.blitSprite(graphics, TITLE, left + (WIDTH - titleWidth) / 2, top - 8, titleWidth, 16);
 		graphics.centeredText(font, title, left + WIDTH / 2, top - 4, TEXT);
 
-		if (BestiaryCatalog.all(minecraft).isEmpty()) {
-			graphics.centeredText(font, Component.translatable("ravengard-plus.bestiary.missing"), left + WIDTH / 2, top + HEIGHT / 2 - 4, MUTED);
+		if (Bestiary.creatures(minecraft) != source) {
+			applyFilter(filter);
+		}
+		if (Bestiary.creatures(minecraft).isEmpty()) {
+			Component message = Component.translatable(Bestiary.isLoaded() ? "ravengard-plus.bestiary.empty" : "ravengard-plus.bestiary.missing");
+			List<FormattedCharSequence> lines = font.split(message, WIDTH - PAD * 4);
+			int y = top + (HEIGHT - lines.size() * font.lineHeight) / 2;
+			for (FormattedCharSequence line : lines) {
+				graphics.centeredText(font, line, left + WIDTH / 2, y, MUTED);
+				y += font.lineHeight;
+			}
 			return;
 		}
 
@@ -191,7 +210,7 @@ public class BestiaryScreen extends Screen {
 		for (Filter tab : Filter.values()) {
 			int tabWidth = tabWidth(tab);
 			boolean active = tab == filter;
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, active ? TAB_SELECTED : TAB, x, y, tabWidth, TAB_HEIGHT);
+			VersionCompat.blitSprite(graphics, active ? TAB_SELECTED : TAB, x, y, tabWidth, TAB_HEIGHT);
 			boolean hovered = inside(mouseX, mouseY, x, y, tabWidth, TAB_HEIGHT);
 			graphics.text(font, tab.label(), x + 6, y + 4, active ? ACCENT : hovered ? TEXT : SECONDARY, false);
 			x += tabWidth + GAP;
@@ -199,10 +218,11 @@ public class BestiaryScreen extends Screen {
 	}
 
 	private void drawGrid(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, WELL, left + PAD, wellY(), LEFT_WIDTH, WELL_HEIGHT);
+		VersionCompat.blitSprite(graphics, WELL, left + PAD, wellY(), LEFT_WIDTH, WELL_HEIGHT);
 		int gridX = gridX();
 		int gridY = gridY();
 
+		ScreenRectangle gridScissor = new ScreenRectangle(gridX, gridY, GRID_WIDTH, GRID_HEIGHT);
 		graphics.enableScissor(gridX, gridY, gridX + GRID_WIDTH, gridY + GRID_HEIGHT);
 		Creature hovered = null;
 		boolean overGrid = inside(mouseX, mouseY, gridX, gridY, GRID_WIDTH, GRID_HEIGHT);
@@ -219,11 +239,16 @@ public class BestiaryScreen extends Screen {
 				hovered = creature;
 			}
 			Identifier tile = creature == selected ? TILE_SELECTED : !found ? TILE_LOCKED : hover ? TILE_HOVER : TILE_NORMAL;
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, tile, x, y, TILE, TILE);
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, found ? UNKNOWN_FOUND : UNKNOWN, x + 4, y + 4, 16, 16);
+			VersionCompat.blitSprite(graphics, tile, x, y, TILE, TILE);
+			Bestiary.Entry entry = Bestiary.entry(creature);
+			if (entry != null && !entry.composition().parts().isEmpty()) {
+				drawModel(graphics, entry.composition(), !found, TILE_ANGLE, x + 2, y + 2, x + TILE - 2, y + TILE - 2, gridScissor);
+			} else {
+				VersionCompat.blitSprite(graphics, found ? UNKNOWN_FOUND : UNKNOWN, x + 4, y + 4, 16, 16);
+			}
 			Identifier rank = rank(creature.type());
 			if (rank != null) {
-				graphics.blitSprite(RenderPipelines.GUI_TEXTURED, rank, x + TILE - 2 - RANK_SIZE, y + 2, RANK_SIZE, RANK_SIZE);
+				VersionCompat.blitSprite(graphics, rank, x + TILE - 2 - RANK_SIZE, y + 2, RANK_SIZE, RANK_SIZE);
 			}
 		}
 		graphics.disableScissor();
@@ -243,13 +268,13 @@ public class BestiaryScreen extends Screen {
 		}
 		if (hovered != null && Double.isNaN(scrolledAtX)) {
 			graphics.setTooltipForNextFrame(font, Bestiary.isFound(hovered)
-					? Component.literal(hovered.name())
+					? Component.literal(Bestiary.name(hovered))
 					: Component.translatable("ravengard-plus.bestiary.not_found"), mouseX, mouseY);
 		}
 	}
 
 	private void drawFooter(GuiGraphicsExtractor graphics) {
-		List<Creature> all = BestiaryCatalog.all(minecraft);
+		List<Creature> all = Bestiary.creatures(minecraft);
 		long found = all.stream().filter(Bestiary::isFound).count();
 		graphics.text(font, Component.translatable("ravengard-plus.bestiary.progress", found, all.size()),
 				left + PAD, plateY() + 4, MUTED, false);
@@ -259,19 +284,34 @@ public class BestiaryScreen extends Screen {
 		int x = rightX();
 		int stageY = top + PAD;
 		boolean found = Bestiary.isFound(selected);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, STAGE, x, stageY, RIGHT_WIDTH, STAGE_HEIGHT);
+		VersionCompat.blitSprite(graphics, STAGE, x, stageY, RIGHT_WIDTH, STAGE_HEIGHT);
 
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(x + RIGHT_WIDTH / 2, stageY + STAGE_HEIGHT / 2 - 6);
-		graphics.pose().scale(PORTRAIT_SCALE, PORTRAIT_SCALE);
-		// A placeholder until the game is back. Mob models need a 3D view and the pose the server gives them.
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, found ? UNKNOWN_FOUND : UNKNOWN, -8, -8, 16, 16);
-		graphics.pose().popMatrix();
+		Bestiary.Entry entry = Bestiary.entry(selected);
+		if (entry != null && !entry.composition().parts().isEmpty()) {
+			float angle = System.currentTimeMillis() % MODEL_TURN_MILLIS * 360F / MODEL_TURN_MILLIS;
+			drawModel(graphics, entry.composition(), !found, angle, x + GAP, stageY + GAP, x + RIGHT_WIDTH - GAP, stageY + STAGE_HEIGHT - GAP, null);
+		} else {
+			graphics.pose().pushMatrix();
+			graphics.pose().translate(x + RIGHT_WIDTH / 2, stageY + STAGE_HEIGHT / 2 - 6);
+			graphics.pose().scale(PORTRAIT_SCALE, PORTRAIT_SCALE);
+			VersionCompat.blitSprite(graphics, found ? UNKNOWN_FOUND : UNKNOWN, -8, -8, 16, 16);
+			graphics.pose().popMatrix();
+		}
 
-		Component name = found ? Component.literal(selected.name()) : Component.translatable("ravengard-plus.bestiary.unknown_name");
+		Component name = found ? Component.literal(Bestiary.name(selected)) : Component.translatable("ravengard-plus.bestiary.unknown_name");
 		int plateWidth = Math.min(RIGHT_WIDTH, font.width(name) + 24);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, TITLE, x + (RIGHT_WIDTH - plateWidth) / 2, plateY(), plateWidth, PLATE_HEIGHT);
+		VersionCompat.blitSprite(graphics, TITLE, x + (RIGHT_WIDTH - plateWidth) / 2, plateY(), plateWidth, PLATE_HEIGHT);
 		graphics.centeredText(font, name, x + RIGHT_WIDTH / 2, plateY() + 4, found ? TEXT : SECONDARY);
+	}
+
+	private static void drawModel(GuiGraphicsExtractor graphics, Composition composition, boolean silhouette, float angle,
+								  int x0, int y0, int x1, int y1, @Nullable ScreenRectangle scissor) {
+		Composition.Bounds bounds = composition.bounds();
+		// The tilt shows the top of the model, which adds part of its depth to the height
+		float height = bounds.height() + 2 * bounds.radius() * MODEL_TILT_SIN;
+		float scale = MODEL_FILL * Math.min((x1 - x0) / (2 * bounds.radius()), (y1 - y0) / height);
+		((GuiRenderStateAccessor) graphics).ravengardPlus$getGuiRenderState()
+				.addPicturesInPictureState(new CreatureRenderState(composition, angle, silhouette, x0, y0, x1, y1, scale, scissor));
 	}
 
 	@Override
@@ -308,7 +348,7 @@ public class BestiaryScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
 		if (inside((int) mouseX, (int) mouseY, left + PAD, wellY(), LEFT_WIDTH, WELL_HEIGHT)) {
-			gridScroll = Mth.clamp(gridScroll - (int) Math.round(vertical * STEP), 0, maxGridScroll());
+			gridScroll = Math.clamp(gridScroll - (int) Math.round(vertical * STEP), 0, maxGridScroll());
 			scrolledAtX = (int) mouseX;
 			scrolledAtY = (int) mouseY;
 			return true;

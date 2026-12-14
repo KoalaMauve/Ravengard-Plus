@@ -25,6 +25,8 @@ runs {
 	client {}
 }
 
+apply from: '../gradle/telemetry.gradle'
+
 dependencies {
 	implementation "net.neoforged:neoforge:${neo_version}"
 	implementation "dev.isxander:yet-another-config-lib:${yacl_version}"

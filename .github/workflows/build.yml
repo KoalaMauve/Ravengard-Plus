@@ -17,8 +17,10 @@ jobs:
             artifact: ravengard-plus-neoforge-mc26.1-26.1.2
           - project: neoforge-26.2
             artifact: ravengard-plus-neoforge-mc26.2
-          - project: neoforge
+          - project: neoforge-26.3
             artifact: ravengard-plus-neoforge-mc26.3
+          - project: neoforge
+            artifact: ravengard-plus-neoforge-mc26.4
     runs-on: ubuntu-24.04
     steps:
       - name: checkout repository
@@ -35,6 +37,8 @@ jobs:
       - name: make gradle wrapper executable
         run: chmod +x ./${{ matrix.project }}/gradlew
       - name: build
+        env:
+          RAVENGARD_TELEMETRY_URL: ${{ secrets.RAVENGARD_TELEMETRY_URL }}
         run: ./${{ matrix.project }}/gradlew -p ${{ matrix.project }} build
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
@@ -53,8 +57,10 @@ jobs:
             artifact: ravengard-plus-mc26.1-26.1.2
           - project: modern-26.2
             artifact: ravengard-plus-mc26.2
-          - project: .
+          - project: modern-26.3
             artifact: ravengard-plus-mc26.3
+          - project: .
+            artifact: ravengard-plus-mc26.4
     runs-on: ubuntu-24.04
     steps:
       - name: checkout repository
@@ -71,6 +77,8 @@ jobs:
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
+        env:
+          RAVENGARD_TELEMETRY_URL: ${{ secrets.RAVENGARD_TELEMETRY_URL }}
         run: ./gradlew -p ${{ matrix.project }} build
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
@@ -100,7 +108,7 @@ jobs:
         run: |
           version="$(sed -n 's/^mod_version=//p' gradle.properties)"
           test -n "$version"
-          for project in neoforge neoforge-26.1 neoforge-26.2 modern-26.1 modern-26.2; do
+          for project in neoforge neoforge-26.1 neoforge-26.2 neoforge-26.3 modern-26.1 modern-26.2 modern-26.3; do
             test "$version" = "$(sed -n 's/^mod_version=//p' "$project/gradle.properties")"
           done
           tag="v$version"

@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.ping;
 
+import com.seniors.ravengardplus.client.VersionCompat;
 import com.seniors.ravengardplus.client.ability.AbilityCooldownTracker;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.marker.WorldMarker;
@@ -128,7 +129,7 @@ public final class PingMarkers {
 	static Component truncate(Component message, int length) {
 		MutableComponent result = Component.empty();
 		int[] remaining = {length};
-		message.visit((Style style, String part) -> {
+		VersionCompat.visit(message, (Style style, String part) -> {
 			if (remaining[0] <= 0) {
 				return Optional.of(Boolean.TRUE);
 			}

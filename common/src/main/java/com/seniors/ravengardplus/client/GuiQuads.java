@@ -1,7 +1,6 @@
 package com.seniors.ravengardplus.client;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 // Solid quads go through the GUI atlas, not the untextured GUI pipeline. Since 26.3 every GUI draw shares
@@ -15,7 +14,7 @@ public final class GuiQuads {
 	}
 
 	public static void fill(GuiGraphicsExtractor graphics, int x1, int y1, int x2, int y2, int color) {
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, WHITE, x1, y1, x2 - x1, y2 - y1, color);
+		VersionCompat.blitSprite(graphics, WHITE, x1, y1, x2 - x1, y2 - y1, color);
 	}
 
 	public static void outline(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int color) {

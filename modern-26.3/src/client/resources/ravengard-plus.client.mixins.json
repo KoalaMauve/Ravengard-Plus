@@ -1,0 +1,28 @@
+{
+	"required": true,
+	"package": "com.seniors.ravengardplus.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"UpgradeIndicatorMixin",
+		"GuiGraphicsExtractorMixin",
+		"InventoryScreenMixin",
+		"HudMixin",
+		"EntityFullBrightMixin",
+		"TeammateGlowMixin",
+		"DoorGlowMixin",
+		"ItemDisplayAccessor",
+		"DisplayAccessor",
+		"GuiRenderStateAccessor",
+		"TextDisplayAccessor",
+		"BossHealthOverlayAccessor",
+		"MouseHandlerMixin",
+		"ChatComponentMixin",
+		"ContainerScreenIgnoreMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

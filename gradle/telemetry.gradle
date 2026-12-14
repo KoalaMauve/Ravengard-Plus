@@ -1,0 +1,30 @@
+// The telemetry server's address stays out of the repository: CI passes it as an environment variable, local builds read it from .env
+def telemetryUrl = System.getenv('RAVENGARD_TELEMETRY_URL')
+def envFile = new File(buildscript.sourceFile.parentFile.parentFile, '.env')
+if (!telemetryUrl && envFile.exists()) {
+	envFile.eachLine { line ->
+		def match = line =~ /^\s*RAVENGARD_TELEMETRY_URL\s*=\s*(.*?)\s*$/
+		if (match) {
+			telemetryUrl = match.group(1)
+		}
+	}
+}
+telemetryUrl = (telemetryUrl ?: '').trim()
+if (!telemetryUrl) {
+	logger.warn('RAVENGARD_TELEMETRY_URL is not set, this build sends no telemetry')
+}
+
+def telemetryDir = layout.buildDirectory.dir('generated/telemetry')
+def generateTelemetryConfig = tasks.register('generateTelemetryConfig') {
+	inputs.property 'url', telemetryUrl
+	outputs.dir telemetryDir
+	doLast {
+		def file = telemetryDir.get().file('ravengardplus/telemetry.properties').asFile
+		file.parentFile.mkdirs()
+		file.setText("url=${telemetryUrl}\n", 'UTF-8')
+	}
+}
+
+tasks.named('processResources') {
+	from(generateTelemetryConfig)
+}

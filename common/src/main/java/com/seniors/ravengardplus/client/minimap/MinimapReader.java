@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.minimap;
 
+import com.seniors.ravengardplus.client.VersionCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -87,7 +88,7 @@ public final class MinimapReader {
 		private boolean hubOrTutorial;
 
 		void component(Component component) {
-			component.visit((Style style, String text) -> {
+			VersionCompat.visit(component, (Style style, String text) -> {
 				TextColor color = style.getColor();
 				for (int index = 0; index < text.length(); index++) {
 					char character = text.charAt(index);

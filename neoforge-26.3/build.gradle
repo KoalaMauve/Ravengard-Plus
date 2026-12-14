@@ -1,0 +1,11 @@
+plugins {
+	id 'java-library'
+	id 'maven-publish'
+	id 'net.neoforged.gradle.userdev' version '7.1.39'
+}
+
+version = "${mod_version}+mc26.3-neoforge"
+
+sourceSets.main.java.setSrcDirs(['../neoforge/src/main/java', '../common/src/main/java', '../common/src/26.2/java'])
+
+apply from: '../gradle/neoforge.gradle'

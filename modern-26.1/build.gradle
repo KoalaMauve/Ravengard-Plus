@@ -32,6 +32,8 @@ sourceSets.client.java {
 	setSrcDirs(['../src/client/java', '../common/src/main/java', '../common/src/26.1/java'])
 }
 
+apply from: '../gradle/telemetry.gradle'
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"

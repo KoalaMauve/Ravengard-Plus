@@ -4,8 +4,8 @@ plugins {
 	id 'net.neoforged.gradle.userdev' version '7.1.39'
 }
 
-version = "${mod_version}+mc26.3-neoforge"
+version = "${mod_version}+mc26.4-neoforge"
 
-sourceSets.main.java.setSrcDirs(['src/main/java', '../common/src/main/java', '../common/src/26.2/java'])
+sourceSets.main.java.setSrcDirs(['src/main/java', '../common/src/main/java', '../common/src/26.4/java'])
 
 apply from: '../gradle/neoforge.gradle'

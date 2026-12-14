@@ -13,6 +13,10 @@ import com.seniors.ravengardplus.client.item.IgnoredItems;
 import com.seniors.ravengardplus.client.minimap.MinimapReader;
 import com.seniors.ravengardplus.client.ping.PingWheel;
 import com.seniors.ravengardplus.client.bestiary.Bestiary;
+import com.seniors.ravengardplus.client.bestiary.CreaturePipBase;
+import com.seniors.ravengardplus.client.bestiary.CreatureRenderState;
+import com.seniors.ravengardplus.client.telemetry.ItemCatalog;
+import com.seniors.ravengardplus.client.telemetry.UploadQueue;
 import com.seniors.ravengardplus.client.team.TeammateGlowTracker;
 import com.seniors.ravengardplus.client.telemetry.Telemetry;
 import com.seniors.ravengardplus.client.update.UpdateChecker;
@@ -33,6 +37,7 @@ import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStartedEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
@@ -74,6 +79,10 @@ public class RavengardPlusClient {
 			));
 		}
 
+		if (Bestiary.ENABLED) {
+			modEventBus.addListener((RegisterPictureInPictureRenderersEvent event) ->
+					event.register(CreatureRenderState.class, CreaturePipBase::create));
+		}
 		modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
 			event.registerCategory(category);
 			event.register(openConfig);
@@ -111,6 +120,8 @@ public class RavengardPlusClient {
 				Bestiary.tick(Minecraft.getInstance());
 			}
 			UpdateChecker.tick(Minecraft.getInstance());
+			ItemCatalog.tick(Minecraft.getInstance());
+			UploadQueue.tick();
 		});
 		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
 			Minecraft client = Minecraft.getInstance();

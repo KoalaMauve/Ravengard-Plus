@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"id": "ravengard-plus",
+	"version": "${version}",
+	"name": "Ravengard Plus",
+	"description": "Client-side utilities for Hypixel Ravengard.",
+	"license": "Apache-2.0",
+	"icon": "assets/ravengard-plus/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.seniors.ravengardplus.client.RavengardPlusClient"
+		],
+		"modmenu": [
+			"com.seniors.ravengardplus.client.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "ravengard-plus.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "26.3",
+		"java": ">=25",
+		"fabric-api": "*",
+		"yet_another_config_lib_v3": ">=3.9.5"
+	}
+}

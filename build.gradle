@@ -3,7 +3,7 @@ plugins {
 	id 'maven-publish'
 }
 
-version = "${project.mod_version}+mc26.3"
+version = "${project.mod_version}+mc26.4"
 group = project.maven_group
 
 repositories {
@@ -28,7 +28,9 @@ loom {
 	}
 }
 
-sourceSets.client.java.srcDirs += ['common/src/main/java', 'common/src/26.2/java']
+sourceSets.client.java.srcDirs += ['common/src/main/java', 'common/src/26.4/java']
+
+apply from: 'gradle/telemetry.gradle'
 
 sourceSets.test {
 	compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath

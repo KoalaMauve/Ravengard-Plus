@@ -1,9 +1,9 @@
 package com.seniors.ravengardplus.client.ability;
 
+import com.seniors.ravengardplus.client.VersionCompat;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.item.LoreValueParser;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -151,8 +151,8 @@ public final class AbilityCooldownTracker {
 			return;
 		}
 
-		BuiltInRegistries.SOUND_EVENT.getOptional(identifier).ifPresent(sound ->
-				Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0F))
+		BuiltInRegistries.SOUND_EVENT.get(identifier).ifPresent(sound ->
+				Minecraft.getInstance().getSoundManager().play(VersionCompat.uiSound(sound))
 		);
 	}
 
