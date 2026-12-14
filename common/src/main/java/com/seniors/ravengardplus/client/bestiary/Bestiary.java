@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import com.seniors.ravengardplus.client.HudCompat;
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.ScreenCompat;
 import com.seniors.ravengardplus.client.bestiary.BestiaryCatalog.Creature;
 import com.seniors.ravengardplus.client.bestiary.BestiaryCatalog.Type;
@@ -21,8 +22,6 @@ import net.minecraft.client.gui.components.LerpingBossEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.repository.Pack;
-import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -190,14 +189,14 @@ public final class Bestiary {
 		}
 		if (openRequested) {
 			openRequested = false;
-			if (client.player != null && !serverPackLoaded(client)) {
+			if (client.player != null && !Ravengard.inside()) {
 				client.player.sendSystemMessage(Component.translatable("ravengard-plus.bestiary.unavailable").withStyle(ChatFormatting.GRAY));
 			} else if (client.player != null && !(ScreenCompat.get(client) instanceof BestiaryScreen)) {
 				ScreenCompat.set(client, new BestiaryScreen());
 			}
 		}
 		// Polls even outside a match, the approval may come after the player left it
-		if (client.level != null && System.currentTimeMillis() < pendingUntil) {
+		if (Ravengard.inside() && System.currentTimeMillis() < pendingUntil) {
 			refresh(false);
 		}
 		if (client.level == null) {
@@ -239,16 +238,6 @@ public final class Bestiary {
 			}
 			sight(client, group, shape);
 		}
-	}
-
-	// Ravengard's own textures come from the server, so without its pack the player isn't in Ravengard
-	public static boolean serverPackLoaded(Minecraft client) {
-		for (Pack pack : client.getResourcePackRepository().getSelectedPacks()) {
-			if (pack.location().source() == PackSource.SERVER) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	// The hub lists the players around in the tab, a match shows only the map there

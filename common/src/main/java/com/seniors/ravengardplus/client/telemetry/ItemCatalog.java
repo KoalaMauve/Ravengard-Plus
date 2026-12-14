@@ -7,10 +7,11 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.JsonOps;
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.ScreenCompat;
-import com.seniors.ravengardplus.client.bestiary.Bestiary;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -24,23 +25,25 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.scores.PlayerTeam;
 import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,6 +64,15 @@ public final class ItemCatalog {
 	private static final String UI_MODELS = "hypixel_ravengard:ui/";
 	private static final Identifier REWARDS_BUTTON = Identifier.parse("hypixel_ravengard:ui/menu/button/levelling_rewards");
 	private static final Identifier DEFAULT_FONT = Identifier.withDefaultNamespace("font/default.json");
+	private static final String CUSTOM_DATA = "minecraft:custom_data";
+	private static final String ITEM_MODEL = "minecraft:item_model";
+	private static final String GREYED = "_greyed";
+	private static final String BLOCKS_ATTACKS = "minecraft:blocks_attacks";
+	private static final String SKYBLOCK_MODELS = "hypixel_skyblock";
+	// Hashes the server confirmed are kept between sessions. The game is in beta and changes items most weeks, and an
+	// item deleted on the server should come back, so they are forgotten after a week
+	private static final long KNOWN_DAYS = 7;
+	private static final long SAVE_MILLIS = 30 * 1000;
 	private static final Pattern CLASS_ICON = Pattern.compile("hypixel_ravengard:font/tags/([a-z]+)-icon\\.png");
 
 	private static final Tracker items = new Tracker("items");
@@ -69,14 +81,19 @@ public final class ItemCatalog {
 
 	private static final class Tracker {
 		private final String kind;
-		// Answered by the server this session, either it had them or they were uploaded
-		private final Set<String> known = new HashSet<>();
+		private final Path file;
+		// The day the server answered for each hash, either it had it or it was uploaded
+		private final Map<String, Long> known = new HashMap<>();
 		private final Map<String, String> waiting = new LinkedHashMap<>();
 		private boolean checking;
+		private boolean loaded;
+		private boolean dirty;
 		private long pausedUntil;
+		private long nextSave;
 
 		private Tracker(String kind) {
 			this.kind = kind;
+			this.file = Telemetry.dataDirectory().resolve("known-" + kind + ".txt");
 		}
 	}
 
@@ -84,15 +101,18 @@ public final class ItemCatalog {
 	}
 
 	public static void tick(Minecraft client) {
-		if (client.player == null || client.level == null || ++ticks % SCAN_INTERVAL != 0 || !Bestiary.serverPackLoaded(client)) {
+		if (client.player == null || client.level == null || ++ticks % SCAN_INTERVAL != 0 || !Ravengard.inside()) {
 			return;
 		}
+		load(items);
+		load(rewards);
 		RegistryOps<JsonElement> ops = client.level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
 		Inventory inventory = client.player.getInventory();
 		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
 			offer(items, itemData(inventory.getItem(slot), ops));
 		}
 		if (ScreenCompat.get(client) instanceof AbstractContainerScreen<?> screen) {
+			offer(items, itemData(screen.getMenu().getCarried(), ops));
 			List<Slot> slots = screen.getMenu().slots;
 			boolean rewardsMenu = slots.stream().anyMatch(slot -> REWARDS_BUTTON.equals(slot.getItem().get(DataComponents.ITEM_MODEL)));
 			String playerClass = rewardsMenu ? playerClass(client) : null;
@@ -107,6 +127,47 @@ public final class ItemCatalog {
 		}
 		check(items);
 		check(rewards);
+		save(items);
+		save(rewards);
+	}
+
+	private static void load(Tracker tracker) {
+		if (tracker.loaded) {
+			return;
+		}
+		tracker.loaded = true;
+		long today = LocalDate.now().toEpochDay();
+		try {
+			if (!Files.exists(tracker.file)) {
+				return;
+			}
+			for (String line : Files.readAllLines(tracker.file)) {
+				String[] parts = line.split(" ");
+				if (parts.length == 2 && today - Long.parseLong(parts[1]) < KNOWN_DAYS) {
+					tracker.known.put(parts[0], Long.parseLong(parts[1]));
+				}
+			}
+		} catch (IOException | NumberFormatException e) {
+			LOGGER.info("Ravengard Plus couldn't read its known {}: {}", tracker.kind, e.toString());
+		}
+	}
+
+	private static void save(Tracker tracker) {
+		long now = System.currentTimeMillis();
+		if (!tracker.dirty || now < tracker.nextSave) {
+			return;
+		}
+		tracker.dirty = false;
+		tracker.nextSave = now + SAVE_MILLIS;
+		StringBuilder content = new StringBuilder();
+		tracker.known.forEach((hash, day) -> content.append(hash).append(' ').append(day).append('\n'));
+		Telemetry.runInBackground(() -> {
+			try {
+				Telemetry.writeAtomically(tracker.file, content.toString());
+			} catch (IOException e) {
+				LOGGER.info("Ravengard Plus couldn't save its known {}: {}", tracker.kind, e.toString());
+			}
+		});
 	}
 
 	// Only what the server set on the stack, the rest is the same for every stack of that item
@@ -120,12 +181,15 @@ public final class ItemCatalog {
 		}
 		Map<String, JsonElement> components = new TreeMap<>();
 		for (TypedDataComponent<?> component : stack.getComponentsPatch().split().added()) {
-			JsonElement value = component.encodeValue(ops).result().orElse(null);
+			String key = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(component.type()).toString();
+			JsonElement value = component.encodeValue(ops).result().map(encoded -> sameItem(key, encoded)).orElse(null);
 			if (value != null && !isEmpty(value)) {
-				components.put(BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(component.type()).toString(), value);
+				components.put(key, value);
 			}
 		}
-		if (components.isEmpty()) {
+		// The server doesn't keep these, so they aren't sent
+		JsonElement ownModel = components.get(ITEM_MODEL);
+		if (components.isEmpty() || (ownModel == null ? !stack.is(Items.BEDROCK) : ownModel.getAsString().startsWith(SKYBLOCK_MODELS))) {
 			return null;
 		}
 		JsonObject data = new JsonObject();
@@ -136,16 +200,56 @@ public final class ItemCatalog {
 		return canonical(data).toString();
 	}
 
-	// The tab puts the player's class icon before their name. Which glyph is which class comes from the
-	// pack's font, so new classes or moved glyphs need no update here.
-	private static String playerClass(Minecraft client) {
-		PlayerInfo info = client.getConnection() == null ? null : client.getConnection().getPlayerInfo(client.player.getUUID());
-		Component shown = info == null ? null : info.getTabListDisplayName();
-		if (shown == null) {
+	// Each stack carries its own uuid, a player of another class sees the item with a greyed model, and the same
+	// item comes with and without blocks_attacks. None of them makes a different item, so they're left out, and the
+	// hash matches the one the server already has.
+	private static JsonElement sameItem(String key, JsonElement value) {
+		if (key.equals(BLOCKS_ATTACKS)) {
 			return null;
 		}
+		if (key.equals(CUSTOM_DATA) && value.isJsonObject()) {
+			JsonObject data = value.getAsJsonObject().deepCopy();
+			data.remove("uuid");
+			return data;
+		}
+		if (key.equals(ITEM_MODEL) && value.isJsonPrimitive() && value.getAsString().endsWith(GREYED)) {
+			String model = value.getAsString();
+			return new JsonPrimitive(model.substring(0, model.length() - GREYED.length()));
+		}
+		return value;
+	}
+
+	// The class icon comes before the player's name, either in the tab entry's own text or in the team prefix the
+	// tab and nametag use without one. Servers can list made-up entries in the tab, so entries showing the player's
+	// name count too, after the player's own. Which glyph is which class comes from the pack's font, so new classes
+	// or moved glyphs need no update here.
+	private static String playerClass(Minecraft client) {
 		Map<Integer, String> icons = classIcons(client);
-		return shown.getString().codePoints().mapToObj(icons::get).filter(Objects::nonNull).findFirst().orElse(null);
+		List<Component> names = new ArrayList<>();
+		names.add(client.player.getDisplayName());
+		List<Component> mentions = new ArrayList<>();
+		ClientPacketListener connection = client.getConnection();
+		if (connection != null) {
+			String ownName = client.player.getGameProfile().name();
+			for (PlayerInfo info : connection.getOnlinePlayers()) {
+				Component team = PlayerTeam.formatNameForTeam(info.getTeam(), Component.literal(info.getProfile().name()));
+				Component shown = info.getTabListDisplayName() == null ? team : info.getTabListDisplayName();
+				if (info.getProfile().id().equals(client.player.getUUID())) {
+					names.add(shown);
+					names.add(team);
+				} else if (shown.getString().contains(ownName)) {
+					mentions.add(shown);
+				}
+			}
+		}
+		names.addAll(mentions);
+		for (Component name : names) {
+			String playerClass = name.getString().codePoints().mapToObj(icons::get).filter(Objects::nonNull).findFirst().orElse(null);
+			if (playerClass != null) {
+				return playerClass;
+			}
+		}
+		return null;
 	}
 
 	private static Map<Integer, String> classIcons(Minecraft client) {
@@ -221,7 +325,7 @@ public final class ItemCatalog {
 			return;
 		}
 		String hash = sha256(data);
-		if (!tracker.known.contains(hash)) {
+		if (!tracker.known.containsKey(hash)) {
 			tracker.waiting.putIfAbsent(hash, data);
 		}
 	}
@@ -248,7 +352,9 @@ public final class ItemCatalog {
 				tracker.pausedUntil = System.currentTimeMillis() + RETRY_MILLIS;
 				return;
 			}
-			tracker.known.addAll(batch.keySet());
+			long today = LocalDate.now().toEpochDay();
+			batch.keySet().forEach(hash -> tracker.known.put(hash, today));
+			tracker.dirty = true;
 			List<String> missing = new ArrayList<>();
 			result.getAsJsonArray("missing").forEach(hash -> missing.add(hash.getAsString()));
 			for (int start = 0; start < missing.size(); start += MAX_UPLOAD) {
@@ -272,6 +378,7 @@ public final class ItemCatalog {
 			if (result == null) {
 				// Forgotten, so the next scan that sees them asks again
 				sent.forEach(tracker.known::remove);
+				tracker.dirty = true;
 				LOGGER.info("Ravengard Plus couldn't upload {} {}", sent.size(), tracker.kind);
 			}
 		});

@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.ability;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.VersionCompat;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.item.LoreValueParser;
@@ -31,7 +32,7 @@ public final class AbilityCooldownTracker {
 
 	public static void tick(Minecraft client) {
 		RavengardConfig config = RavengardConfig.HANDLER.instance();
-		if (!config.abilityCooldownEnabled || client.player == null) {
+		if (!config.abilityCooldownEnabled || client.player == null || !Ravengard.inside()) {
 			for (int ability = 0; ability < ITEMS.length; ability++) {
 				clear(ability);
 				ITEMS[ability] = null;

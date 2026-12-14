@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.item;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.ScreenCompat;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import net.minecraft.ChatFormatting;
@@ -61,7 +62,7 @@ public final class IgnoredItems {
 	}
 
 	private static boolean available() {
-		return key != null && !key.isUnbound() && RavengardConfig.HANDLER.instance().crownReplacementEnabled;
+		return key != null && !key.isUnbound() && RavengardConfig.HANDLER.instance().crownReplacementEnabled && Ravengard.inside();
 	}
 
 	private static boolean hasPrice(ItemStack stack) {

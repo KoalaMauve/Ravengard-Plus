@@ -19,6 +19,7 @@ import com.seniors.ravengardplus.client.telemetry.UploadQueue;
 import com.seniors.ravengardplus.client.team.TeammateGlowTracker;
 import com.seniors.ravengardplus.client.telemetry.Telemetry;
 import com.seniors.ravengardplus.client.update.UpdateChecker;
+import com.seniors.ravengardplus.client.wiki.ItemWiki;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
@@ -72,6 +73,12 @@ public class RavengardPlusClient implements ClientModInitializer {
 			ClientTickEvents.END_CLIENT_TICK.register(Bestiary::tick);
 			PictureInPictureRendererRegistry.register(context -> new CreatureRenderer());
 		}
+		ItemWiki.setKey(KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.ravengard-plus.wiki",
+				InputConstants.KEY_V,
+				category
+		)));
+		ClientTickEvents.END_CLIENT_TICK.register(ItemWiki::tick);
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(
 				ClientCommands.literal("rgp").then(ClientCommands.literal("entity").executes(command -> {
@@ -80,10 +87,14 @@ public class RavengardPlusClient implements ClientModInitializer {
 				})).then(ClientCommands.literal("bestiary").requires(source -> Bestiary.ENABLED).executes(command -> {
 					Bestiary.requestOpen();
 					return 1;
+				})).then(ClientCommands.literal("wiki").executes(command -> {
+					ItemWiki.requestOpen();
+					return 1;
 				}))
 		));
 		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> IgnoredItems.appendTooltip(stack, lines));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> AbilityCooldownTracker.onGameMessage(message.getString()));
+		ClientTickEvents.START_CLIENT_TICK.register(Ravengard::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(AbilityCooldownTracker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(MinimapReader::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(TeammateGlowTracker::tick);
@@ -95,25 +106,28 @@ public class RavengardPlusClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RavengardConfig config = RavengardConfig.HANDLER.instance();
 			Inventory inventory = client.player == null ? null : client.player.getInventory();
+			boolean inside = Ravengard.inside();
+			boolean armorUpgrades = inside && config.armorUpgradeIndicatorEnabled;
+			boolean accessoryUpgrades = inside && config.accessoryUpgradeIndicatorEnabled;
 			Iterable<ItemStack> candidates = null;
 			AbstractContainerScreen<?> containerScreen = null;
 			if (client.player != null) {
 				containerScreen = ScreenCompat.get(client) instanceof AbstractContainerScreen<?> screen ? screen : null;
-				if (config.armorUpgradeIndicatorEnabled || config.accessoryUpgradeIndicatorEnabled) {
+				if (armorUpgrades || accessoryUpgrades) {
 					candidates = containerScreen != null
 							? Iterables.transform(containerScreen.getMenu().slots, Slot::getItem)
 							: inventory.getNonEquipmentItems();
 				}
 			}
-			ArmorUpgradeDetector.update(client.player, candidates, config.armorUpgradeIndicatorEnabled);
-			AccessoryUpgradeDetector.update(inventory, candidates, config.accessoryUpgradeIndicatorEnabled);
+			ArmorUpgradeDetector.update(client.player, candidates, armorUpgrades);
+			AccessoryUpgradeDetector.update(inventory, candidates, accessoryUpgrades);
 			AbstractContainerMenu openContainer = containerScreen == null || containerScreen.getMenu() == client.player.inventoryMenu
 					? null : containerScreen.getMenu();
-			CrownReplacementDetector.updateMostValuable(inventory, openContainer, config.mostValuableHighlightEnabled);
+			CrownReplacementDetector.updateMostValuable(inventory, openContainer, inside && config.mostValuableHighlightEnabled);
 			CrownReplacementDetector.update(
 					inventory,
 					openContainer,
-					config.crownReplacementEnabled,
+					inside && config.crownReplacementEnabled,
 					config.crownReplacementIncludeHealthItems,
 					IgnoredItems::isIgnored
 			);

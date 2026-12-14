@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.mixin;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
@@ -16,7 +17,7 @@ public class EntityFullBrightMixin {
 			float partialTick,
 			CallbackInfoReturnable<Integer> callbackInfo
 	) {
-		if (RavengardConfig.HANDLER.instance().entityFullBrightEnabled) {
+		if (RavengardConfig.HANDLER.instance().entityFullBrightEnabled && Ravengard.inside()) {
 			callbackInfo.setReturnValue(0xF000F0);
 		}
 	}

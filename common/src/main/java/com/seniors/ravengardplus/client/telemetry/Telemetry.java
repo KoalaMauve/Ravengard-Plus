@@ -166,18 +166,27 @@ public final class Telemetry {
 	}
 
 	private void save(String id) throws IOException {
-		Files.createDirectories(idFile.getParent());
-		Path temp = Files.createTempFile(idFile.getParent(), ID_FILE, ".tmp");
+		writeAtomically(idFile, id);
+	}
+
+	static void writeAtomically(Path file, String content) throws IOException {
+		Files.createDirectories(file.getParent());
+		Path temp = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp");
 		try {
-			Files.writeString(temp, id);
+			Files.writeString(temp, content);
 			try {
-				Files.move(temp, idFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			} catch (AtomicMoveNotSupportedException e) {
-				Files.move(temp, idFile, StandardCopyOption.REPLACE_EXISTING);
+				Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
 			}
 		} finally {
 			Files.deleteIfExists(temp);
 		}
+	}
+
+	// Keeps file writes off the render thread
+	static void runInBackground(Runnable task) {
+		EXECUTOR.execute(task);
 	}
 
 	private static String launchBody(String id, boolean anonymous, String modVersion, String loader, String minecraftVersion) {
@@ -249,7 +258,7 @@ public final class Telemetry {
 	// Outside the game folder, so the anonymous id survives mod and Minecraft updates.
 	// Uses environment variables rather than the Windows shell API because the Modrinth App sandbox points them
 	// at folders the game can write, while the shell API fails inside it.
-	private static Path dataDirectory() {
+	static Path dataDirectory() {
 		String home = System.getProperty("user.home");
 		String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
 		if (os.startsWith("windows")) {

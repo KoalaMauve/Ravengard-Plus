@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.door;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.marker.ProximityPuff;
 import com.seniors.ravengardplus.client.marker.WorldMarker;
@@ -43,7 +44,7 @@ public final class DoorTracker {
 
 	public static void tick(Minecraft client) {
 		RavengardConfig config = RavengardConfig.HANDLER.instance();
-		if (!config.doorIndicatorsEnabled || client.level == null || client.player == null) {
+		if (!config.doorIndicatorsEnabled || client.level == null || client.player == null || !Ravengard.inside()) {
 			doors = List.of();
 			glowColors = Map.of();
 			return;

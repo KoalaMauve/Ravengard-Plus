@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.minimap;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.VersionCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -45,7 +46,7 @@ public final class MinimapReader {
 	}
 
 	public static void tick(Minecraft client) {
-		if (client.level == null) {
+		if (client.level == null || !Ravengard.inside()) {
 			current = Minimap.EMPTY;
 			return;
 		}

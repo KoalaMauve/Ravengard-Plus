@@ -1,6 +1,7 @@
 package com.seniors.ravengardplus.client.mixin;
 
 import com.seniors.ravengardplus.client.GuiQuads;
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.ScreenCompat;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.item.LoreValueParser;
@@ -52,7 +53,7 @@ public class GuiGraphicsExtractorMixin {
 				GuiQuads.fill(graphics, x, y, x + 16, y + 16, 0x70C0C0C0);
 			}
 		}
-		if (!config.crownValueOverlayEnabled
+		if (!config.crownValueOverlayEnabled || !Ravengard.inside()
 				|| !(ScreenCompat.get(Minecraft.getInstance()) instanceof AbstractContainerScreen<?>)) {
 			return;
 		}

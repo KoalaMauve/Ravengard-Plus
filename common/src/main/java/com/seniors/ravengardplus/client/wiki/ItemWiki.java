@@ -1,0 +1,170 @@
+package com.seniors.ravengardplus.client.wiki;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
+import com.mojang.serialization.JsonOps;
+import com.seniors.ravengardplus.client.Ravengard;
+import com.seniors.ravengardplus.client.ScreenCompat;
+import com.seniors.ravengardplus.client.telemetry.Telemetry;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+public final class ItemWiki {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	// New items reach the server as players find them, so the list is fetched again after a while
+	private static final long REFRESH_MILLIS = 10 * 60 * 1000;
+	private static final long RETRY_MILLIS = 60 * 1000;
+
+	private static KeyMapping key;
+	private static boolean openRequested;
+	private static boolean loading;
+	private static boolean loaded;
+	private static boolean failed;
+	private static long nextRefresh;
+	private static List<WikiItem> items = List.of();
+	// Player names by account, empty when the lookup failed
+	private static final Map<UUID, String> names = new HashMap<>();
+	private static final Set<UUID> askedNames = new HashSet<>();
+
+	// finder is null when the player sent anonymously
+	public record Find(ItemStack stack, @Nullable UUID finder, Instant firstSeen) {
+	}
+
+	public record WikiItem(Find item, List<String> classes, List<String> tags, List<Find> variants) {
+	}
+
+	private ItemWiki() {
+	}
+
+	public static void setKey(KeyMapping mapping) {
+		key = mapping;
+	}
+
+	public static KeyMapping key() {
+		return key;
+	}
+
+	// Commands run while the chat screen is still open, so the wiki opens on the next tick instead
+	public static void requestOpen() {
+		openRequested = true;
+	}
+
+	public static List<WikiItem> items() {
+		return items;
+	}
+
+	public static boolean isLoaded() {
+		return loaded;
+	}
+
+	public static boolean hasFailed() {
+		return failed && !loaded;
+	}
+
+	// Null until the lookup comes back
+	public static @Nullable String playerName(UUID id) {
+		if (askedNames.add(id)) {
+			Minecraft client = Minecraft.getInstance();
+			CompletableFuture.supplyAsync(() -> client.services().profileResolver().fetchById(id).map(GameProfile::name).orElse(""))
+					.exceptionally(error -> "")
+					.thenAccept(name -> client.execute(() -> names.put(id, name)));
+		}
+		return names.get(id);
+	}
+
+	public static void refresh() {
+		if (loading || System.currentTimeMillis() < nextRefresh) {
+			return;
+		}
+		loading = true;
+		Telemetry.post("/v1/items/wiki", new JsonObject(), result -> {
+			loading = false;
+			Minecraft client = Minecraft.getInstance();
+			// Item components refer to the world's registries, so they're read while in one
+			if (result == null || client.level == null) {
+				failed = true;
+				nextRefresh = System.currentTimeMillis() + RETRY_MILLIS;
+				LOGGER.info("Ravengard Plus couldn't load the item wiki");
+				return;
+			}
+			RegistryOps<JsonElement> ops = client.level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+			List<WikiItem> parsed = new ArrayList<>();
+			for (JsonElement element : result.getAsJsonArray("items")) {
+				try {
+					JsonObject json = element.getAsJsonObject();
+					Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(json.get("id").getAsString()));
+					List<Find> variants = new ArrayList<>();
+					for (JsonElement variant : json.getAsJsonArray("variants")) {
+						variants.add(find(item, variant.getAsJsonObject(), ops));
+					}
+					parsed.add(new WikiItem(find(item, json, ops), strings(json.getAsJsonArray("classes")),
+							strings(json.getAsJsonArray("tags")), List.copyOf(variants)));
+				} catch (RuntimeException e) {
+					LOGGER.info("Ravengard Plus skipped an item wiki entry: {}", e.toString());
+				}
+			}
+			items = List.copyOf(parsed);
+			loaded = true;
+			failed = false;
+			nextRefresh = System.currentTimeMillis() + REFRESH_MILLIS;
+		});
+	}
+
+	private static Find find(Item item, JsonObject json, RegistryOps<JsonElement> ops) {
+		UUID finder = json.get("finder").isJsonNull() ? null : UUID.fromString(json.get("finder").getAsString());
+		return new Find(stack(item, json.get("components"), ops), finder, Instant.parse(json.get("firstSeenAt").getAsString()));
+	}
+
+	private static ItemStack stack(Item item, JsonElement components, RegistryOps<JsonElement> ops) {
+		DataComponentPatch patch = DataComponentPatch.CODEC.parse(ops, components)
+				.resultOrPartial(error -> LOGGER.debug("Ravengard Plus skipped part of an item: {}", error))
+				.orElse(DataComponentPatch.EMPTY);
+		return new ItemStack(item.builtInRegistryHolder(), 1, patch);
+	}
+
+	private static List<String> strings(JsonArray array) {
+		List<String> list = new ArrayList<>();
+		array.forEach(element -> list.add(element.getAsString()));
+		return List.copyOf(list);
+	}
+
+	public static void tick(Minecraft client) {
+		if (key != null) {
+			while (key.consumeClick()) {
+				openRequested = true;
+			}
+		}
+		if (!openRequested) {
+			return;
+		}
+		openRequested = false;
+		if (client.player != null && !Ravengard.inside()) {
+			client.player.sendSystemMessage(Component.translatable("ravengard-plus.wiki.unavailable").withStyle(ChatFormatting.GRAY));
+		} else if (client.player != null && !(ScreenCompat.get(client) instanceof ItemWikiScreen)) {
+			ScreenCompat.set(client, new ItemWikiScreen());
+		}
+	}
+}

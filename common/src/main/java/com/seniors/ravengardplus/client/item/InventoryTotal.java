@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.item;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -25,7 +26,7 @@ public final class InventoryTotal {
 	public static void draw(GuiGraphicsExtractor graphics) {
 		RavengardConfig config = RavengardConfig.HANDLER.instance();
 		Minecraft client = Minecraft.getInstance();
-		if (!config.inventoryTotalEnabled || client.player == null) {
+		if (!config.inventoryTotalEnabled || client.player == null || !Ravengard.inside()) {
 			return;
 		}
 

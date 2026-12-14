@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.team;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.minimap.MinimapReader;
 import net.minecraft.client.Minecraft;
@@ -26,7 +27,8 @@ public final class TeammateGlowTracker {
 	}
 
 	public static void tick(Minecraft client) {
-		if (!RavengardConfig.HANDLER.instance().teammateGlowColorsEnabled || client.level == null || client.player == null) {
+		if (!RavengardConfig.HANDLER.instance().teammateGlowColorsEnabled || client.level == null || client.player == null
+				|| !Ravengard.inside()) {
 			reset();
 			return;
 		}

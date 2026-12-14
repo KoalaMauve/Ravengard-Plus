@@ -20,6 +20,7 @@ import com.seniors.ravengardplus.client.telemetry.UploadQueue;
 import com.seniors.ravengardplus.client.team.TeammateGlowTracker;
 import com.seniors.ravengardplus.client.telemetry.Telemetry;
 import com.seniors.ravengardplus.client.update.UpdateChecker;
+import com.seniors.ravengardplus.client.wiki.ItemWiki;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
@@ -78,6 +79,11 @@ public class RavengardPlusClient {
 					category
 			));
 		}
+		ItemWiki.setKey(new KeyMapping(
+				"key.ravengard-plus.wiki",
+				InputConstants.KEY_V,
+				category
+		));
 
 		if (Bestiary.ENABLED) {
 			modEventBus.addListener((RegisterPictureInPictureRenderersEvent event) ->
@@ -91,6 +97,7 @@ public class RavengardPlusClient {
 			if (Bestiary.ENABLED) {
 				event.register(Bestiary.key());
 			}
+			event.register(ItemWiki.key());
 		});
 		container.registerExtensionPoint(
 				IConfigScreenFactory.class,
@@ -104,13 +111,18 @@ public class RavengardPlusClient {
 				})).then(Commands.literal("bestiary").requires(source -> Bestiary.ENABLED).executes(command -> {
 					Bestiary.requestOpen();
 					return 1;
+				})).then(Commands.literal("wiki").executes(command -> {
+					ItemWiki.requestOpen();
+					return 1;
 				}))
 		));
 		NeoForge.EVENT_BUS.addListener((ItemTooltipEvent event) -> IgnoredItems.appendTooltip(event.getItemStack(), event.getToolTip()));
 		NeoForge.EVENT_BUS.addListener((ClientChatReceivedEvent.System event) ->
 				AbilityCooldownTracker.onGameMessage(event.getMessage().getString()));
-		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) ->
-				AbilityCooldownTracker.tick(Minecraft.getInstance()));
+		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> {
+			Ravengard.tick(Minecraft.getInstance());
+			AbilityCooldownTracker.tick(Minecraft.getInstance());
+		});
 		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
 			MinimapReader.tick(Minecraft.getInstance());
 			TeammateGlowTracker.tick(Minecraft.getInstance());
@@ -119,6 +131,7 @@ public class RavengardPlusClient {
 			if (Bestiary.ENABLED) {
 				Bestiary.tick(Minecraft.getInstance());
 			}
+			ItemWiki.tick(Minecraft.getInstance());
 			UpdateChecker.tick(Minecraft.getInstance());
 			ItemCatalog.tick(Minecraft.getInstance());
 			UploadQueue.tick();
@@ -127,25 +140,28 @@ public class RavengardPlusClient {
 			Minecraft client = Minecraft.getInstance();
 			RavengardConfig config = RavengardConfig.HANDLER.instance();
 			Inventory inventory = client.player == null ? null : client.player.getInventory();
+			boolean inside = Ravengard.inside();
+			boolean armorUpgrades = inside && config.armorUpgradeIndicatorEnabled;
+			boolean accessoryUpgrades = inside && config.accessoryUpgradeIndicatorEnabled;
 			Iterable<ItemStack> candidates = null;
 			AbstractContainerScreen<?> containerScreen = null;
 			if (client.player != null) {
 				containerScreen = ScreenCompat.get(client) instanceof AbstractContainerScreen<?> screen ? screen : null;
-				if (config.armorUpgradeIndicatorEnabled || config.accessoryUpgradeIndicatorEnabled) {
+				if (armorUpgrades || accessoryUpgrades) {
 					candidates = containerScreen != null
 							? Iterables.transform(containerScreen.getMenu().slots, Slot::getItem)
 							: inventory.getNonEquipmentItems();
 				}
 			}
-			ArmorUpgradeDetector.update(client.player, candidates, config.armorUpgradeIndicatorEnabled);
-			AccessoryUpgradeDetector.update(inventory, candidates, config.accessoryUpgradeIndicatorEnabled);
+			ArmorUpgradeDetector.update(client.player, candidates, armorUpgrades);
+			AccessoryUpgradeDetector.update(inventory, candidates, accessoryUpgrades);
 			AbstractContainerMenu openContainer = containerScreen == null || containerScreen.getMenu() == client.player.inventoryMenu
 					? null : containerScreen.getMenu();
-			CrownReplacementDetector.updateMostValuable(inventory, openContainer, config.mostValuableHighlightEnabled);
+			CrownReplacementDetector.updateMostValuable(inventory, openContainer, inside && config.mostValuableHighlightEnabled);
 			CrownReplacementDetector.update(
 					inventory,
 					openContainer,
-					config.crownReplacementEnabled,
+					inside && config.crownReplacementEnabled,
 					config.crownReplacementIncludeHealthItems,
 					IgnoredItems::isIgnored
 			);
