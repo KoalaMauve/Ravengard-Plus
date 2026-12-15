@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.item;
 
+import com.seniors.ravengardplus.client.Ravengard;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -68,7 +69,7 @@ public final class CrownReplacementDetector {
 			}
 
 			ItemStack stack = slot.getItem();
-			if (!includeHealthItems && isHealthItem(stack)) {
+			if (Ravengard.isMenuItem(stack) || !includeHealthItems && isHealthItem(stack)) {
 				continue;
 			}
 			double value = LoreValueParser.find(stack, "Crown");
@@ -91,7 +92,7 @@ public final class CrownReplacementDetector {
 
 		double highest = -1;
 		for (Slot slot : menu.slots) {
-			if (slot.container == inventory) {
+			if (slot.container == inventory || Ravengard.isMenuItem(slot.getItem())) {
 				continue;
 			}
 			ItemStack stack = slot.getItem();

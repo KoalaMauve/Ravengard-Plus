@@ -62,8 +62,6 @@ public final class ItemCatalog {
 	// Bounds memory while the server can't be reached
 	private static final int MAX_WAITING = 512;
 	private static final long RETRY_MILLIS = 60 * 1000;
-	// Menu buttons and icons use models under this path, they aren't items a player can have
-	private static final String UI_MODELS = "hypixel_ravengard:ui/";
 	private static final Identifier REWARDS_BUTTON = Identifier.parse("hypixel_ravengard:ui/menu/button/levelling_rewards");
 	private static final Identifier DEFAULT_FONT = Identifier.withDefaultNamespace("font/default.json");
 	private static final String CUSTOM_DATA = "minecraft:custom_data";
@@ -185,11 +183,7 @@ public final class ItemCatalog {
 
 	// Only what the server set on the stack, the rest is the same for every stack of that item
 	private static String itemData(ItemStack stack, RegistryOps<JsonElement> ops) {
-		if (stack.isEmpty() || stack.getComponentsPatch().isEmpty()) {
-			return null;
-		}
-		Identifier model = stack.get(DataComponents.ITEM_MODEL);
-		if (model != null && model.toString().startsWith(UI_MODELS)) {
+		if (stack.isEmpty() || stack.getComponentsPatch().isEmpty() || Ravengard.isMenuItem(stack)) {
 			return null;
 		}
 		Map<String, JsonElement> components = new TreeMap<>();

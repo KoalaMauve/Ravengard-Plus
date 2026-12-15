@@ -53,7 +53,7 @@ public class GuiGraphicsExtractorMixin {
 				GuiQuads.fill(graphics, x, y, x + 16, y + 16, 0x70C0C0C0);
 			}
 		}
-		if (!config.crownValueOverlayEnabled || !Ravengard.inside()
+		if (!config.crownValueOverlayEnabled || !Ravengard.inside() || Ravengard.isMenuItem(stack)
 				|| !(ScreenCompat.get(Minecraft.getInstance()) instanceof AbstractContainerScreen<?>)) {
 			return;
 		}

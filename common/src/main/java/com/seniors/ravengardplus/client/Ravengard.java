@@ -1,15 +1,20 @@
 package com.seniors.ravengardplus.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
 public final class Ravengard {
 	private static final String NAMESPACE = "hypixel_ravengard";
+	// Menu buttons and icons use models under this path, they aren't items a player can have
+	private static final String UI_MODELS = NAMESPACE + ":ui/";
 	private static final int REQUIRED_TEXTURES = 2;
 	private static final int CHECK_INTERVAL = 20;
 	private static boolean inside;
@@ -42,6 +47,11 @@ public final class Ravengard {
 
 	public static boolean inside() {
 		return inside;
+	}
+
+	public static boolean isMenuItem(ItemStack stack) {
+		Identifier model = stack.get(DataComponents.ITEM_MODEL);
+		return model != null && model.toString().startsWith(UI_MODELS);
 	}
 
 	private static List<String> serverPacks(Minecraft client) {
