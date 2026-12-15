@@ -3,28 +3,40 @@ package com.seniors.ravengardplus.client.wiki;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.seniors.ravengardplus.client.VersionCompat;
 import com.seniors.ravengardplus.client.bestiary.BestiaryScreenBase;
+import com.seniors.ravengardplus.client.wiki.ItemWiki.Blueprint;
 import com.seniors.ravengardplus.client.wiki.ItemWiki.Find;
+import com.seniors.ravengardplus.client.wiki.ItemWiki.Material;
+import com.seniors.ravengardplus.client.wiki.ItemWiki.Stat;
 import com.seniors.ravengardplus.client.wiki.ItemWiki.WikiItem;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.function.Function;
 
 // Shares the bestiary's frame, sprites and colors, so both read as one guide
@@ -49,6 +61,10 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 	private static final int OPTION_HEIGHT = 12;
 	private static final int VISIBLE_OPTIONS = 10;
+	private static final int SEARCH_WIDTH = 100;
+	private static final int ORDER_WIDTH = BAR_HEIGHT;
+	private static final int MAX_QUERY = 32;
+	private static final long CARET_BLINK_MILLIS = 500;
 
 	private static final int VARIANT_COLUMNS = 5;
 	private static final int VARIANT_ROWS = 2;
@@ -60,9 +76,7 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	private static final int LORE_WIDTH = WELL_WIDTH - LORE_X;
 	private static final int LORE_PAD = 8;
 	private static final int LORE_LINE = 10;
-	// Who found the shown item and when, under its lore
-	private static final int FACT_LINES = 2;
-	private static final int LORE_LINES = (CONTENT_HEIGHT - 2 * LORE_PAD - FACT_LINES * LORE_LINE - 8) / LORE_LINE;
+	private static final int FACTS_GAP = 8;
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault());
 	private static final float ITEM_SCALE = 4;
 	private static final long GROW_MILLIS = 150;
@@ -76,6 +90,11 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	private static final int SCROLL_TRACK = 0xFF26263A;
 	private static final int SCROLL_THUMB = 0xFF7A7B8F;
 	private static final int OPTION_HOVER = 0xFF26263A;
+	// The game's blue, which blueprints use for their "Blueprint" line
+	private static final int BLUEPRINT = 0xFF5555FF;
+	// The pack's craft button model covers part of a menu, so the game draws it away from the slot. The mod's own
+	// model shows the same hammer from the pack's texture at item size.
+	private static final ItemStack CRAFT = craftIcon();
 
 	private static final Identifier FRAME = sprite("frame");
 	private static final Identifier WELL = sprite("well");
@@ -91,14 +110,26 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	private static final List<String> RARITIES = List.of("common", "uncommon", "rare", "epic", "legendary");
 
 	private static @Nullable String lastClass;
+	private static @Nullable String lastRarity;
 	private static @Nullable String lastTag;
+	private static @Nullable String lastSort;
+	private static boolean lastDescending;
+	private static String lastQuery = "";
 
 	private List<WikiItem> source;
 	private List<WikiItem> shown = List.of();
 	private List<Option> classOptions = List.of();
+	private List<Option> rarityOptions = List.of();
 	private List<Option> tagOptions = List.of();
+	private List<Option> sortOptions = List.of();
 	private @Nullable String classFilter = lastClass;
+	private @Nullable String rarityFilter = lastRarity;
 	private @Nullable String tagFilter = lastTag;
+	// A stat's key, or null to keep the server's order by name
+	private @Nullable String sort = lastSort;
+	private boolean descending = lastDescending;
+	private String query = lastQuery;
+	private boolean searching;
 	private @Nullable Dropdown dropdown;
 	private int dropdownScroll;
 	private int gridScroll;
@@ -112,7 +143,7 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	private int top;
 
 	private enum Dropdown {
-		CLASS, TAG
+		CLASS, RARITY, TAG, SORT
 	}
 
 	private record Option(@Nullable String value, Component label) {
@@ -138,7 +169,11 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	@Override
 	public void removed() {
 		lastClass = classFilter;
+		lastRarity = rarityFilter;
 		lastTag = tagFilter;
+		lastSort = sort;
+		lastDescending = descending;
+		lastQuery = query;
 		super.removed();
 	}
 
@@ -146,15 +181,55 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	private void rebuild() {
 		source = ItemWiki.items();
 		classOptions = options(WikiItem::classes, Comparator.naturalOrder(), "ravengard-plus.wiki.class.none");
-		tagOptions = options(WikiItem::tags, Comparator.comparingInt(ItemWikiScreen::rarityRank).thenComparing(Comparator.naturalOrder()),
-				"ravengard-plus.wiki.category.none");
-		if (classOptions.stream().noneMatch(option -> Objects.equals(option.value(), classFilter))) {
-			classFilter = null;
-		}
-		if (tagOptions.stream().noneMatch(option -> Objects.equals(option.value(), tagFilter))) {
-			tagFilter = null;
-		}
+		rarityOptions = options(ItemWikiScreen::rarities, Comparator.comparingInt(RARITIES::indexOf), "ravengard-plus.wiki.rarity.none");
+		tagOptions = options(ItemWikiScreen::categories, Comparator.naturalOrder(), "ravengard-plus.wiki.category.none");
+		sortOptions = sortOptions();
+		classFilter = known(classOptions, classFilter);
+		rarityFilter = known(rarityOptions, rarityFilter);
+		tagFilter = known(tagOptions, tagFilter);
+		sort = known(sortOptions, sort);
 		applyFilters();
+	}
+
+	private static @Nullable String known(List<Option> options, @Nullable String value) {
+		return options.stream().anyMatch(option -> Objects.equals(option.value(), value)) ? value : null;
+	}
+
+	private static List<String> rarities(WikiItem item) {
+		return item.tags().stream().filter(RARITIES::contains).toList();
+	}
+
+	private static List<String> categories(WikiItem item) {
+		return item.tags().stream().filter(tag -> !RARITIES.contains(tag)).toList();
+	}
+
+	// Flat and percentage bonuses to the same stat don't add up, so each is its own option
+	private List<Option> sortOptions() {
+		Map<String, Component> stats = new TreeMap<>();
+		for (WikiItem item : source) {
+			for (Stat stat : item.item().stats()) {
+				stats.putIfAbsent(statKey(stat), Component.literal(stat.percentage() ? stat.label() + " %" : stat.label()));
+			}
+		}
+		List<Option> options = new ArrayList<>();
+		options.add(new Option(null, Component.translatable("ravengard-plus.wiki.sort.name")));
+		stats.forEach((key, label) -> options.add(new Option(key, label)));
+		return List.copyOf(options);
+	}
+
+	private static String statKey(Stat stat) {
+		return stat.percentage() ? stat.type() + "%" : stat.type();
+	}
+
+	// NaN when the item doesn't have the stat
+	private static double statValue(WikiItem item, String key) {
+		double total = Double.NaN;
+		for (Stat stat : item.item().stats()) {
+			if (statKey(stat).equals(key)) {
+				total = Double.isNaN(total) ? stat.amount() : total + stat.amount();
+			}
+		}
+		return total;
 	}
 
 	private List<Option> options(Function<WikiItem, List<String>> values, Comparator<String> order, String noneKey) {
@@ -174,11 +249,22 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	}
 
 	private void applyFilters() {
+		String needle = query.strip().toLowerCase(Locale.ROOT);
 		List<WikiItem> list = new ArrayList<>();
 		for (WikiItem item : source) {
-			if (matches(item.classes(), classFilter) && matches(item.tags(), tagFilter)) {
+			if (matches(item.classes(), classFilter) && matches(rarities(item), rarityFilter) && matches(categories(item), tagFilter)
+					&& item.item().stack().getHoverName().getString().toLowerCase(Locale.ROOT).contains(needle)
+					&& (sort == null || !Double.isNaN(statValue(item, sort)))) {
 				list.add(item);
 			}
+		}
+		if (sort != null) {
+			String key = sort;
+			Comparator<WikiItem> order = Comparator.comparingDouble(item -> statValue(item, key));
+			// Items with the same value stay in name order either way
+			list.sort(descending ? order.reversed() : order);
+		} else if (descending) {
+			Collections.reverse(list);
 		}
 		shown = list;
 		gridScroll = Math.clamp(gridScroll, 0, maxGridScroll());
@@ -236,8 +322,14 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 	private void drawBrowser(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		boolean idle = dropdown == null;
-		drawButton(graphics, Dropdown.CLASS, mouseX, mouseY);
-		drawButton(graphics, Dropdown.TAG, mouseX, mouseY);
+		for (Dropdown which : Dropdown.values()) {
+			drawButton(graphics, which, mouseX, mouseY);
+		}
+		drawSearch(graphics);
+		boolean orderHovered = idle && inside(mouseX, mouseY, orderX(), footerY(), ORDER_WIDTH, BAR_HEIGHT);
+		VersionCompat.blitSprite(graphics, TAB, orderX(), footerY(), ORDER_WIDTH, BAR_HEIGHT);
+		graphics.centeredText(font, Component.literal(descending ? "\u25BC" : "\u25B2"), orderX() + ORDER_WIDTH / 2, footerY() + 4,
+				orderHovered ? TEXT : SECONDARY);
 
 		VersionCompat.blitSprite(graphics, WELL, left + PAD, wellY(), WELL_WIDTH, WELL_HEIGHT);
 		int gridX = gridX();
@@ -266,10 +358,13 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		drawScrollbar(graphics, gridX + GRID_WIDTH + GAP, gridY, GRID_HEIGHT, gridScroll, maxGridScroll());
 
 		graphics.text(font, Component.translatable(shown.size() == 1 ? "ravengard-plus.wiki.count.one" : "ravengard-plus.wiki.count", shown.size()), left + PAD,
-				wellY() + WELL_HEIGHT + GAP + 4, MUTED, false);
+				footerY() + 4, MUTED, false);
 
 		if (hovered != null) {
 			graphics.setTooltipForNextFrame(font, hovered.item().stack(), mouseX, mouseY);
+		} else if (orderHovered) {
+			graphics.setTooltipForNextFrame(font, List.of(Component.translatable(descending ? "ravengard-plus.wiki.descending" : "ravengard-plus.wiki.ascending")),
+					Optional.empty(), mouseX, mouseY);
 		}
 		if (dropdown != null) {
 			drawDropdown(graphics, mouseX, mouseY);
@@ -278,19 +373,35 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 	private void drawButton(GuiGraphicsExtractor graphics, Dropdown which, int mouseX, int mouseY) {
 		int x = buttonX(which);
+		int y = buttonY(which);
 		int buttonWidth = buttonWidth(which);
 		boolean active = dropdown == which;
-		boolean filtered = (which == Dropdown.CLASS ? classFilter : tagFilter) != null;
-		VersionCompat.blitSprite(graphics, active ? TAB_SELECTED : TAB, x, barY(), buttonWidth, BAR_HEIGHT);
-		boolean hovered = dropdown == null && inside(mouseX, mouseY, x, barY(), buttonWidth, BAR_HEIGHT);
-		graphics.text(font, buttonLabel(which), x + 6, barY() + 4, active || filtered ? ACCENT : hovered ? TEXT : SECONDARY, false);
+		boolean filtered = value(which) != null;
+		VersionCompat.blitSprite(graphics, active ? TAB_SELECTED : TAB, x, y, buttonWidth, BAR_HEIGHT);
+		boolean hovered = dropdown == null && inside(mouseX, mouseY, x, y, buttonWidth, BAR_HEIGHT);
+		graphics.text(font, buttonLabel(which), x + 6, y + 4, active || filtered ? ACCENT : hovered ? TEXT : SECONDARY, false);
+	}
+
+	// Shows the end of a long query, where the player is typing
+	private void drawSearch(GuiGraphicsExtractor graphics) {
+		VersionCompat.blitSprite(graphics, WELL, searchX(), barY(), SEARCH_WIDTH, BAR_HEIGHT);
+		if (query.isEmpty() && !searching) {
+			graphics.text(font, Component.translatable("ravengard-plus.wiki.search"), searchX() + 6, barY() + 4, MUTED, false);
+			return;
+		}
+		String visible = query;
+		while (!visible.isEmpty() && font.width(visible + "_") > SEARCH_WIDTH - 12) {
+			visible = visible.substring(visible.offsetByCodePoints(0, 1));
+		}
+		boolean caret = searching && System.currentTimeMillis() / CARET_BLINK_MILLIS % 2 == 0;
+		graphics.text(font, Component.literal(caret ? visible + "_" : visible), searchX() + 6, barY() + 4, TEXT, false);
 	}
 
 	private void drawDropdown(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		// Drawn over the grid's items, which would otherwise show through the list
 		graphics.nextStratum();
 		List<Option> options = dropdownOptions();
-		@Nullable String current = dropdown == Dropdown.CLASS ? classFilter : tagFilter;
+		@Nullable String current = value(dropdown);
 		int x = buttonX(dropdown);
 		int y = dropdownY();
 		int listWidth = dropdownWidth();
@@ -355,28 +466,68 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 		int loreX = x + LORE_X;
 		VersionCompat.blitSprite(graphics, WELL, loreX, y, LORE_WIDTH, CONTENT_HEIGHT);
-		for (int line = 0; line < LORE_LINES && line + loreScroll < lore.size(); line++) {
+		int loreLines = loreLines();
+		for (int line = 0; line < loreLines && line + loreScroll < lore.size(); line++) {
 			graphics.text(font, lore.get(line + loreScroll), loreX + LORE_PAD, y + LORE_PAD + line * LORE_LINE, TEXT, true);
 		}
-		drawScrollbar(graphics, loreX + LORE_WIDTH - LORE_PAD + 2 - SCROLL_WIDTH, y + LORE_PAD, LORE_LINES * LORE_LINE, loreScroll * LORE_LINE,
+		drawScrollbar(graphics, loreX + LORE_WIDTH - LORE_PAD + 2 - SCROLL_WIDTH, y + LORE_PAD, loreLines * LORE_LINE, loreScroll * LORE_LINE,
 				maxLoreScroll() * LORE_LINE);
 
-		int factsY = y + CONTENT_HEIGHT - LORE_PAD - FACT_LINES * LORE_LINE;
+		int factsY = factsY();
 		graphics.fill(loreX + LORE_PAD, factsY - 5, loreX + LORE_WIDTH - LORE_PAD, factsY - 4, DIVIDER_LIGHT);
-		graphics.text(font, Component.translatable("ravengard-plus.wiki.found_by", fact(finderName())), loreX + LORE_PAD, factsY, MUTED, false);
+		graphics.text(font, Component.translatable("ravengard-plus.wiki.found_by", fact(finderName(shownFind.finder()))), loreX + LORE_PAD, factsY,
+				MUTED, false);
 		graphics.text(font, Component.translatable("ravengard-plus.wiki.first_seen", fact(Component.literal(DATE.format(shownFind.firstSeen())))),
 				loreX + LORE_PAD, factsY + LORE_LINE, MUTED, false);
+		Blueprint blueprint = selected.blueprint();
+		if (blueprint != null) {
+			graphics.text(font, Component.translatable("ravengard-plus.wiki.blueprint_found_by", fact(finderName(blueprint.finder()))),
+					loreX + LORE_PAD, factsY + 2 * LORE_LINE, BLUEPRINT, false);
+			int craftX = craftX();
+			int craftY = craftY();
+			graphics.item(CRAFT, craftX, craftY);
+			if (inside(mouseX, mouseY, craftX, craftY, ITEM, ITEM)) {
+				graphics.setTooltipForNextFrame(font, materials(blueprint), Optional.empty(), mouseX, mouseY);
+			}
+		}
 
 		if (hovered != null) {
 			graphics.setTooltipForNextFrame(font, hovered, mouseX, mouseY);
 		}
 	}
 
-	private Component finderName() {
-		if (shownFind.finder() == null) {
+	private static ItemStack craftIcon() {
+		ItemStack stack = new ItemStack(Items.PAPER);
+		stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("ravengard-plus", "craft"));
+		return stack;
+	}
+
+	private static List<Component> materials(Blueprint blueprint) {
+		List<Component> lines = new ArrayList<>();
+		lines.add(Component.translatable("ravengard-plus.wiki.materials"));
+		for (Material material : blueprint.materials()) {
+			lines.add(material.amount() == null || material.label().equalsIgnoreCase("crowns") ? price(material.text())
+					: Component.translatable("ravengard-plus.wiki.material", material.label(),
+							Component.literal(material.amount()).withStyle(ChatFormatting.GRAY)).withStyle(ChatFormatting.WHITE));
+		}
+		return lines;
+	}
+
+	// Like "👑20 Crowns". The crown icon keeps its own colors, as on the blueprint.
+	private static Component price(String text) {
+		int digit = 0;
+		while (digit < text.length() && !Character.isDigit(text.charAt(digit))) {
+			digit++;
+		}
+		return Component.empty().append(Component.literal(text.substring(0, digit)).withStyle(ChatFormatting.WHITE))
+				.append(Component.literal(text.substring(digit)).withColor(ACCENT));
+	}
+
+	private Component finderName(@Nullable UUID finder) {
+		if (finder == null) {
 			return Component.translatable("ravengard-plus.wiki.anonymous");
 		}
-		String name = ItemWiki.playerName(shownFind.finder());
+		String name = ItemWiki.playerName(finder);
 		return name == null ? Component.literal("...")
 				: name.isEmpty() ? Component.translatable("ravengard-plus.wiki.unknown_player") : Component.literal(name);
 	}
@@ -407,36 +558,40 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			clickDetails(mouseX, mouseY);
 			return true;
 		}
+		searching = dropdown == null && inside(mouseX, mouseY, searchX(), barY(), SEARCH_WIDTH, BAR_HEIGHT);
+		if (searching) {
+			return true;
+		}
 		if (dropdown != null) {
 			List<Option> options = dropdownOptions();
 			int row = (mouseY - dropdownY() - 2) / OPTION_HEIGHT;
 			int rows = Math.min(options.size(), VISIBLE_OPTIONS);
 			if (inside(mouseX, mouseY, buttonX(dropdown), dropdownY() + 2, dropdownWidth(), rows * OPTION_HEIGHT)) {
-				@Nullable String value = options.get(row + dropdownScroll).value();
-				if (dropdown == Dropdown.CLASS) {
-					classFilter = value;
-				} else {
-					tagFilter = value;
-				}
-				gridScroll = 0;
-				applyFilters();
+				select(dropdown, options.get(row + dropdownScroll).value());
 			}
-			// A click outside the open list only closes it, unless it opens the other list
+			// A click outside the open list only closes it, unless it opens another list
 			Dropdown closed = dropdown;
 			dropdown = null;
-			Dropdown other = closed == Dropdown.CLASS ? Dropdown.TAG : Dropdown.CLASS;
-			if (inside(mouseX, mouseY, buttonX(other), barY(), buttonWidth(other), BAR_HEIGHT)) {
-				dropdown = other;
-				dropdownScroll = 0;
+			for (Dropdown other : Dropdown.values()) {
+				if (other != closed && inside(mouseX, mouseY, buttonX(other), buttonY(other), buttonWidth(other), BAR_HEIGHT)) {
+					dropdown = other;
+					dropdownScroll = 0;
+				}
 			}
 			return true;
 		}
 		for (Dropdown which : Dropdown.values()) {
-			if (inside(mouseX, mouseY, buttonX(which), barY(), buttonWidth(which), BAR_HEIGHT)) {
+			if (inside(mouseX, mouseY, buttonX(which), buttonY(which), buttonWidth(which), BAR_HEIGHT)) {
 				dropdown = which;
 				dropdownScroll = 0;
 				return true;
 			}
+		}
+		if (inside(mouseX, mouseY, orderX(), footerY(), ORDER_WIDTH, BAR_HEIGHT)) {
+			descending = !descending;
+			gridScroll = 0;
+			applyFilters();
+			return true;
 		}
 		if (inside(mouseX, mouseY, gridX(), gridY(), GRID_WIDTH, GRID_HEIGHT)) {
 			int column = (mouseX - gridX()) / STEP;
@@ -447,6 +602,21 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			}
 		}
 		return true;
+	}
+
+	private void select(Dropdown which, @Nullable String value) {
+		switch (which) {
+			case CLASS -> classFilter = value;
+			case RARITY -> rarityFilter = value;
+			case TAG -> tagFilter = value;
+			case SORT -> {
+				sort = value;
+				// The best items for a stat are the ones with the most of it
+				descending = value != null;
+			}
+		}
+		gridScroll = 0;
+		applyFilters();
 	}
 
 	private void clickDetails(int mouseX, int mouseY) {
@@ -495,6 +665,16 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		// Typed letters go to the search, even the one that closes the wiki
+		if (searching) {
+			if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN
+					|| event.key() == InputConstants.KEY_NUMPADENTER) {
+				searching = false;
+			} else if (event.key() == InputConstants.KEY_BACKSPACE && !query.isEmpty()) {
+				search(query.substring(0, query.offsetByCodePoints(query.length(), -1)));
+			}
+			return true;
+		}
 		if (ItemWiki.key() != null && ItemWiki.key().matches(event)) {
 			onClose();
 			return true;
@@ -511,24 +691,86 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		return super.keyPressed(event);
 	}
 
+	@Override
+	public boolean charTyped(CharacterEvent event) {
+		if (!searching) {
+			return super.charTyped(event);
+		}
+		if (event.isAllowedChatCharacter() && query.codePointCount(0, query.length()) < MAX_QUERY) {
+			search(query + event.codepointAsString());
+		}
+		return true;
+	}
+
+	private void search(String text) {
+		query = text;
+		gridScroll = 0;
+		applyFilters();
+	}
+
 	private List<Option> dropdownOptions() {
-		return dropdown == Dropdown.CLASS ? classOptions : tagOptions;
+		return options(dropdown);
+	}
+
+	private List<Option> options(Dropdown which) {
+		return switch (which) {
+			case CLASS -> classOptions;
+			case RARITY -> rarityOptions;
+			case TAG -> tagOptions;
+			case SORT -> sortOptions;
+		};
+	}
+
+	private @Nullable String value(Dropdown which) {
+		return switch (which) {
+			case CLASS -> classFilter;
+			case RARITY -> rarityFilter;
+			case TAG -> tagFilter;
+			case SORT -> sort;
+		};
 	}
 
 	private Component buttonLabel(Dropdown which) {
-		List<Option> options = which == Dropdown.CLASS ? classOptions : tagOptions;
-		@Nullable String current = which == Dropdown.CLASS ? classFilter : tagFilter;
-		Component value = options.stream().filter(option -> Objects.equals(option.value(), current)).findFirst()
+		@Nullable String current = value(which);
+		Component value = options(which).stream().filter(option -> Objects.equals(option.value(), current)).findFirst()
 				.map(Option::label).orElse(Component.translatable("ravengard-plus.wiki.all"));
-		return Component.translatable(which == Dropdown.CLASS ? "ravengard-plus.wiki.class" : "ravengard-plus.wiki.category", value);
+		String key = switch (which) {
+			case CLASS -> "ravengard-plus.wiki.class";
+			case RARITY -> "ravengard-plus.wiki.rarity";
+			case TAG -> "ravengard-plus.wiki.category";
+			case SORT -> "ravengard-plus.wiki.sort";
+		};
+		return Component.translatable(key, value);
 	}
 
 	private int buttonWidth(Dropdown which) {
 		return font.width(buttonLabel(which)) + 12;
 	}
 
+	// The filters line up from the left of the top bar, and the sort sits in the footer beside its order
 	private int buttonX(Dropdown which) {
-		return which == Dropdown.CLASS ? left + PAD : left + PAD + buttonWidth(Dropdown.CLASS) + GAP;
+		return switch (which) {
+			case CLASS -> left + PAD;
+			case RARITY -> buttonX(Dropdown.CLASS) + buttonWidth(Dropdown.CLASS) + GAP;
+			case TAG -> buttonX(Dropdown.RARITY) + buttonWidth(Dropdown.RARITY) + GAP;
+			case SORT -> orderX() - GAP - buttonWidth(Dropdown.SORT);
+		};
+	}
+
+	private int buttonY(Dropdown which) {
+		return which == Dropdown.SORT ? footerY() : barY();
+	}
+
+	private int searchX() {
+		return left + PAD + WELL_WIDTH - SEARCH_WIDTH;
+	}
+
+	private int orderX() {
+		return left + PAD + WELL_WIDTH - ORDER_WIDTH;
+	}
+
+	private int footerY() {
+		return wellY() + WELL_HEIGHT + GAP;
 	}
 
 	private int dropdownWidth() {
@@ -536,7 +778,11 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		return Math.max(buttonWidth(dropdown), widest + 12 + SCROLL_WIDTH + GAP);
 	}
 
+	// The sort's list opens upward from the footer, so it stays inside the frame
 	private int dropdownY() {
+		if (dropdown == Dropdown.SORT) {
+			return footerY() - 2 - Math.min(sortOptions.size(), VISIBLE_OPTIONS) * OPTION_HEIGHT - GAP;
+		}
 		return barY() + BAR_HEIGHT + 2;
 	}
 
@@ -551,7 +797,29 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 	}
 
 	private int maxLoreScroll() {
-		return Math.max(0, lore.size() - LORE_LINES);
+		return Math.max(0, lore.size() - loreLines());
+	}
+
+	// Who found the item and when sit under its lore, then who found its blueprint, with the recipe's icon above them
+	private int factLines() {
+		return selected != null && selected.blueprint() != null ? 3 : 2;
+	}
+
+	private int factsY() {
+		return wellY() + CONTENT_HEIGHT - LORE_PAD - factLines() * LORE_LINE;
+	}
+
+	private int loreLines() {
+		int bottom = selected == null || selected.blueprint() == null ? factsY() - FACTS_GAP : craftY() - GAP;
+		return (bottom - wellY() - LORE_PAD) / LORE_LINE;
+	}
+
+	private int craftX() {
+		return left + PAD + LORE_X + LORE_WIDTH - LORE_PAD - ITEM;
+	}
+
+	private int craftY() {
+		return factsY() - FACTS_GAP - ITEM;
 	}
 
 	private int barY() {
@@ -580,11 +848,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 	private int subtitleY() {
 		return wellY() + STAGE_HEIGHT + 8;
-	}
-
-	private static int rarityRank(String tag) {
-		int rank = RARITIES.indexOf(tag);
-		return rank < 0 ? RARITIES.size() : rank;
 	}
 
 	// Pack file names like magic_sword become Magic sword

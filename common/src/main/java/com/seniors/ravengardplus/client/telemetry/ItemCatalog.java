@@ -25,6 +25,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.scores.PlayerTeam;
 import org.slf4j.Logger;
 
@@ -44,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,6 +71,17 @@ public final class ItemCatalog {
 	private static final String GREYED = "_greyed";
 	private static final String BLOCKS_ATTACKS = "minecraft:blocks_attacks";
 	private static final String SKYBLOCK_MODELS = "hypixel_skyblock";
+	private static final String LORE = "minecraft:lore";
+	private static final String BLUEPRINT = "Blueprint";
+	private static final String COST = "Cost:";
+	// Lines a blueprint shows after its recipe, for the player looking at it
+	private static final Set<String> RECIPE_END = Set.of("Not enough materials!", "Click to craft!", "WARNING!");
+	// A shop's price, which some classes get for free
+	private static final List<String> SHOP_PRICES = List.of("Click to buy for ", "Click to get for ");
+	private static final String WARNING = "WARNING!";
+	private static final String CLASS_WARNING = "Your class cannot use this item!";
+	// The server trims with the same pattern, so the lore hashes the same on both sides
+	private static final Pattern MATERIAL = Pattern.compile("^(.+?) *\\((?:[0-9,]+/)?([0-9,]+)\\)");
 	// Hashes the server confirmed are kept between sessions. The game is in beta and changes items most weeks, and an
 	// item deleted on the server should come back, so they are forgotten after a week
 	private static final long KNOWN_DAYS = 7;
@@ -187,6 +200,16 @@ public final class ItemCatalog {
 				components.put(key, value);
 			}
 		}
+		ItemLore lore = stack.get(DataComponents.LORE);
+		List<Component> shown = lore == null ? null : shownLore(lore.lines());
+		if (shown != null && shown != lore.lines() && components.containsKey(LORE)) {
+			JsonElement encoded = new TypedDataComponent<>(DataComponents.LORE, new ItemLore(shown)).encodeValue(ops).result().orElse(null);
+			if (encoded == null || isEmpty(encoded)) {
+				components.remove(LORE);
+			} else {
+				components.put(LORE, encoded);
+			}
+		}
 		// The server doesn't keep these, so they aren't sent
 		JsonElement ownModel = components.get(ITEM_MODEL);
 		if (components.isEmpty() || (ownModel == null ? !stack.is(Items.BEDROCK) : ownModel.getAsString().startsWith(SKYBLOCK_MODELS))) {
@@ -217,6 +240,52 @@ public final class ItemCatalog {
 			return new JsonPrimitive(model.substring(0, model.length() - GREYED.length()));
 		}
 		return value;
+	}
+
+	// A shop adds its price below the lore, and players of another class get a warning there. A blueprint shows how
+	// much of each material the player holds, whether it's enough, and colors both to match, so its material lines
+	// become plain text with only the amount needed. The server trims older mods' uploads the same way.
+	private static List<Component> shownLore(List<Component> lore) {
+		int end = lore.size();
+		while (true) {
+			int last = lastText(lore, end);
+			String text = last < 0 ? "" : text(lore.get(last));
+			if (SHOP_PRICES.stream().anyMatch(text::startsWith)) {
+				end = last;
+			} else if (last > 0 && text.equals(CLASS_WARNING) && text(lore.get(last - 1)).equals(WARNING)) {
+				end = last - 1;
+			} else {
+				break;
+			}
+		}
+		List<Component> lines = end == lore.size() ? lore : lore.subList(0, lastText(lore, end) + 1);
+		int cost = lines.stream().map(ItemCatalog::text).toList().indexOf(COST);
+		if (!lines.isEmpty() && text(lines.getFirst()).equals(BLUEPRINT) && cost >= 0) {
+			List<Component> trimmed = new ArrayList<>(lines.subList(0, cost + 1));
+			for (Component line : lines.subList(cost + 1, lines.size())) {
+				String text = text(line);
+				if (text.isEmpty() || RECIPE_END.contains(text)) {
+					break;
+				}
+				Matcher material = MATERIAL.matcher(text);
+				trimmed.add(Component.literal(material.lookingAt() ? material.group(1) + " (" + material.group(2) + ")" : text));
+			}
+			lines = trimmed;
+		}
+		return lines == lore ? lore : List.copyOf(lines);
+	}
+
+	// The last line with text before end, or -1
+	private static int lastText(List<Component> lines, int end) {
+		int last = end - 1;
+		while (last >= 0 && text(lines.get(last)).isEmpty()) {
+			last--;
+		}
+		return last;
+	}
+
+	private static String text(Component line) {
+		return line.getString().strip();
 	}
 
 	// The class icon comes before the player's name, either in the tab entry's own text or in the team prefix the

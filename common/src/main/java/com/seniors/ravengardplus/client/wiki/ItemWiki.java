@@ -50,10 +50,21 @@ public final class ItemWiki {
 	private static final Set<UUID> askedNames = new HashSet<>();
 
 	// finder is null when the player sent anonymously
-	public record Find(ItemStack stack, @Nullable UUID finder, Instant firstSeen) {
+	public record Find(ItemStack stack, @Nullable UUID finder, Instant firstSeen, List<Stat> stats) {
 	}
 
-	public record WikiItem(Find item, List<String> classes, List<String> tags, List<Find> variants) {
+	// "+1% Damage" is damage, 1 and a percentage. label is the lore's own words, for stats the mod doesn't know yet.
+	public record Stat(String type, String label, double amount, boolean percentage) {
+	}
+
+	public record WikiItem(Find item, List<String> classes, List<String> tags, List<Find> variants, @Nullable Blueprint blueprint) {
+	}
+
+	public record Blueprint(@Nullable UUID finder, List<Material> materials) {
+	}
+
+	// amount is null when the line has none. text is the line as the blueprint shows it, like the price in crowns.
+	public record Material(String label, @Nullable String amount, String text) {
 	}
 
 	private ItemWiki() {
@@ -121,7 +132,7 @@ public final class ItemWiki {
 						variants.add(find(item, variant.getAsJsonObject(), ops));
 					}
 					parsed.add(new WikiItem(find(item, json, ops), strings(json.getAsJsonArray("classes")),
-							strings(json.getAsJsonArray("tags")), List.copyOf(variants)));
+							strings(json.getAsJsonArray("tags")), List.copyOf(variants), blueprint(json.get("blueprint"))));
 				} catch (RuntimeException e) {
 					LOGGER.info("Ravengard Plus skipped an item wiki entry: {}", e.toString());
 				}
@@ -133,9 +144,43 @@ public final class ItemWiki {
 		});
 	}
 
+	// Servers from before blueprints don't send the field
+	private static @Nullable Blueprint blueprint(@Nullable JsonElement element) {
+		if (element == null || element.isJsonNull()) {
+			return null;
+		}
+		JsonObject json = element.getAsJsonObject();
+		List<Material> materials = new ArrayList<>();
+		for (JsonElement entry : json.getAsJsonArray("materials")) {
+			JsonObject material = entry.getAsJsonObject();
+			JsonElement amount = material.get("amount");
+			materials.add(new Material(material.get("label").getAsString(),
+					amount.isJsonNull() ? null : amount.getAsBigDecimal().stripTrailingZeros().toPlainString(), material.get("text").getAsString()));
+		}
+		return new Blueprint(finder(json), List.copyOf(materials));
+	}
+
+	private static @Nullable UUID finder(JsonObject json) {
+		return json.get("finder").isJsonNull() ? null : UUID.fromString(json.get("finder").getAsString());
+	}
+
 	private static Find find(Item item, JsonObject json, RegistryOps<JsonElement> ops) {
-		UUID finder = json.get("finder").isJsonNull() ? null : UUID.fromString(json.get("finder").getAsString());
-		return new Find(stack(item, json.get("components"), ops), finder, Instant.parse(json.get("firstSeenAt").getAsString()));
+		return new Find(stack(item, json.get("components"), ops), finder(json), Instant.parse(json.get("firstSeenAt").getAsString()),
+				stats(json.get("stats")));
+	}
+
+	// Servers from before stats don't send the field
+	private static List<Stat> stats(@Nullable JsonElement element) {
+		if (element == null || !element.isJsonArray()) {
+			return List.of();
+		}
+		List<Stat> stats = new ArrayList<>();
+		for (JsonElement entry : element.getAsJsonArray()) {
+			JsonObject stat = entry.getAsJsonObject();
+			stats.add(new Stat(stat.get("type").getAsString(), stat.get("label").getAsString(), stat.get("amount").getAsDouble(),
+					stat.get("operation").getAsString().equals("percentage")));
+		}
+		return List.copyOf(stats);
 	}
 
 	private static ItemStack stack(Item item, JsonElement components, RegistryOps<JsonElement> ops) {
