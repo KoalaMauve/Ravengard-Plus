@@ -45,6 +45,7 @@ public final class PingContext {
 	private static final float EXIT_PORTAL_WIDTH = 1.2F;
 	private static final float EXIT_PORTAL_HEIGHT = 2.5F;
 	private static final float SIZE_TOLERANCE = 0.01F;
+	private static final String BOSS_PORTAL_MODELS = "item/gameplay/portals/miniboss/";
 
 	private PingContext() {
 	}
@@ -180,7 +181,7 @@ public final class PingContext {
 		if (path.startsWith("item/gameplay/tombs/tomb_ghost")) {
 			return new Match(Kind.CORPSE, null, position);
 		}
-		if (path.startsWith("item/gameplay/portals/miniboss/")) {
+		if (path.startsWith(BOSS_PORTAL_MODELS)) {
 			return new Match(Kind.BOSS_PORTAL, null, position);
 		}
 		if (path.startsWith("item/gameplay/portals/exit_portal")) {
@@ -200,6 +201,28 @@ public final class PingContext {
 			return new Match(Kind.ITEM, stack.getHoverName(), display.position().add(0, 0.6, 0));
 		}
 		return null;
+	}
+
+	// The model of the boss portal this click hitbox belongs to, or null
+	public static String bossPortalModel(Minecraft client, Entity entity) {
+		if (!(entity instanceof Interaction) || isExitPortal(entity)) {
+			return null;
+		}
+		Vec3 center = entity.getBoundingBox().getCenter();
+		String best = null;
+		double bestDistance = OBJECT_SEARCH_RADIUS * OBJECT_SEARCH_RADIUS;
+		for (Entity nearby : client.level.getEntities((Entity) null, new AABB(center, center).inflate(OBJECT_SEARCH_RADIUS))) {
+			if (!(nearby instanceof Display.ItemDisplay display) || display.getVehicle() != null) {
+				continue;
+			}
+			String path = modelPath(((ItemDisplayAccessor) display).ravengardPlus$getItemStack());
+			double distance = nearby.position().distanceToSqr(center);
+			if (path != null && path.startsWith(BOSS_PORTAL_MODELS) && distance <= bestDistance) {
+				best = path;
+				bestDistance = distance;
+			}
+		}
+		return best;
 	}
 
 	// For clickable objects the server puts an interaction hitbox under the crosshair, so look for the chest,

@@ -1,6 +1,8 @@
 package com.seniors.ravengardplus.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackResources;
@@ -20,6 +22,8 @@ public final class Ravengard {
 	private static boolean inside;
 	private static List<String> confirmedPacks = List.of();
 	private static int ticks;
+	private static Screen checkedScreen;
+	private static boolean salvagingMenu;
 
 	private Ravengard() {
 	}
@@ -52,6 +56,15 @@ public final class Ravengard {
 	public static boolean isMenuItem(ItemStack stack) {
 		Identifier model = stack.get(DataComponents.ITEM_MODEL);
 		return model != null && model.toString().startsWith(UI_MODELS);
+	}
+
+	// Item rendering asks once per item every frame, so the title is only read again when the screen changes
+	public static boolean isSalvagingMenu(Screen screen) {
+		if (screen != checkedScreen) {
+			checkedScreen = screen;
+			salvagingMenu = screen instanceof ContainerScreen && screen.getTitle().getString().contains("Salvaging");
+		}
+		return salvagingMenu;
 	}
 
 	private static List<String> serverPacks(Minecraft client) {

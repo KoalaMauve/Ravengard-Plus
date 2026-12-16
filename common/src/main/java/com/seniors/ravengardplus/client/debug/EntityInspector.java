@@ -161,12 +161,12 @@ public final class EntityInspector {
 		return stack.getCount() + "x " + BuiltInRegistries.ITEM.getKey(stack.getItem()) + " " + escape(stack.getComponentsPatch().toString());
 	}
 
-	private static String text(Component component) {
+	static String text(Component component) {
 		return "\"" + escape(component.getString()) + "\"";
 	}
 
 	// Java escapes make custom font glyphs easy to tell apart
-	private static String escape(String text) {
+	static String escape(String text) {
 		StringBuilder builder = new StringBuilder(text.length());
 		for (int index = 0; index < text.length(); index++) {
 			char character = text.charAt(index);

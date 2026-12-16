@@ -41,7 +41,6 @@ public final class Bestiary {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final String NAMESPACE = "hypixel_ravengard";
 	private static final double SIGHT_RANGE = 32;
-	// Parts that ride nothing join the nearest group of the same creature within this many blocks
 	private static final double GROUP_RANGE = 3;
 	private static final double NAME_RANGE = 4;
 	private static final long REFRESH_MILLIS = 5 * 60 * 1000;

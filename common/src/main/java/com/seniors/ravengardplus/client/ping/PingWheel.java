@@ -12,6 +12,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Arrays;
+import java.util.Objects;
+
 // The wheel is part of the HUD rather than a screen, so the player keeps moving while choosing.
 public final class PingWheel {
 	private static final int HOLD_TICKS = 4;
@@ -33,6 +36,9 @@ public final class PingWheel {
 	private static final Identifier POINTER = sprite("pointer");
 	private static KeyMapping key;
 	private static boolean open;
+	// Solo games share their chat with the whole lobby, and only team games show teammates on the minimap. Once one
+	// shows up, pings stay available until the game ends, even while a teammate's marker is missing.
+	private static boolean teamGame;
 	private static boolean wasDown;
 	private static int heldTicks;
 	private static long openedAt;
@@ -101,8 +107,14 @@ public final class PingWheel {
 		while (key.consumeClick()) {
 			clicked = true;
 		}
+		MinimapReader.Minimap minimap = MinimapReader.current();
+		if (!minimap.inGame()) {
+			teamGame = false;
+		} else if (Arrays.stream(minimap.teammates()).anyMatch(Objects::nonNull)) {
+			teamGame = true;
+		}
 		boolean usable = RavengardConfig.HANDLER.instance().pingsEnabled && client.player != null
-				&& ScreenCompat.get(client) == null && MinimapReader.current().inGame();
+				&& ScreenCompat.get(client) == null && teamGame;
 		if (!usable) {
 			open = false;
 			wasDown = down;

@@ -55,39 +55,40 @@ public final class AccessoryUpgradeDetector {
 				case 2 -> beltBuffs;
 				default -> ringBuffs;
 			};
-			double improvement = 0;
-			boolean valid = true;
-
-			for (Map.Entry<String, Double> buff : currentBuffs.entrySet()) {
-				double candidateValue = candidateBuffs.getOrDefault(buff.getKey(), 0.0);
-				if (candidateValue < buff.getValue()) {
-					valid = false;
-					break;
-				}
-				if (!candidateBuffs.containsKey(buff.getKey()) && candidateValue > buff.getValue()) {
-					improvement += candidateValue - buff.getValue();
-				}
-			}
-			if (!valid) {
-				continue;
-			}
-
-			for (Map.Entry<String, Double> buff : candidateBuffs.entrySet()) {
-				double currentValue = currentBuffs.getOrDefault(buff.getKey(), 0.0);
-				if (buff.getValue() < currentValue) {
-					valid = false;
-					break;
-				}
-				if (buff.getValue() > currentValue) {
-					improvement += buff.getValue() - currentValue;
-				}
-			}
-
-			if (valid && improvement > 0 && improvement > BEST_IMPROVEMENTS[type]) {
+			double improvement = improvement(candidateBuffs, currentBuffs);
+			if (improvement > 0 && improvement > BEST_IMPROVEMENTS[type]) {
 				BEST_UPGRADES[type] = candidate;
 				BEST_IMPROVEMENTS[type] = improvement;
 			}
 		}
+	}
+
+	static boolean beatsEquipped(Inventory inventory, ItemStack candidate, int slot) {
+		return inventory.getItem(slot).isEmpty() || improvement(buffs(candidate), equippedBuffs(inventory, slot)) > 0;
+	}
+
+	// How much the candidate adds over the current buffs, or negative infinity when it loses any of them
+	private static double improvement(Map<String, Double> candidateBuffs, Map<String, Double> currentBuffs) {
+		double improvement = 0;
+		for (Map.Entry<String, Double> buff : currentBuffs.entrySet()) {
+			double candidateValue = candidateBuffs.getOrDefault(buff.getKey(), 0.0);
+			if (candidateValue < buff.getValue()) {
+				return Double.NEGATIVE_INFINITY;
+			}
+			if (!candidateBuffs.containsKey(buff.getKey()) && candidateValue > buff.getValue()) {
+				improvement += candidateValue - buff.getValue();
+			}
+		}
+		for (Map.Entry<String, Double> buff : candidateBuffs.entrySet()) {
+			double currentValue = currentBuffs.getOrDefault(buff.getKey(), 0.0);
+			if (buff.getValue() < currentValue) {
+				return Double.NEGATIVE_INFINITY;
+			}
+			if (buff.getValue() > currentValue) {
+				improvement += buff.getValue() - currentValue;
+			}
+		}
+		return improvement;
 	}
 
 	public static boolean isUpgrade(ItemStack candidate) {
@@ -104,7 +105,7 @@ public final class AccessoryUpgradeDetector {
 		return accessorySlot(equipped) == slot ? buffs(equipped) : Map.of();
 	}
 
-	private static int accessorySlot(ItemStack stack) {
+	static int accessorySlot(ItemStack stack) {
 		Identifier itemModel = stack.get(DataComponents.ITEM_MODEL);
 		if (itemModel == null || !MODEL_NAMESPACE.equals(itemModel.getNamespace())) {
 			return -1;

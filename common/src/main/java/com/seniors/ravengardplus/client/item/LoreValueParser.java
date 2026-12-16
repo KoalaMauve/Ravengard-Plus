@@ -17,6 +17,10 @@ public final class LoreValueParser {
 	public static final Pattern NUMBER = Pattern.compile("(?:\\d+(?:,\\d{3})*(?:\\.\\d*)?|\\.\\d+)");
 	private static final Cache<ItemLore, Map<String, Display>> DISPLAYS = CacheBuilder.newBuilder()
 			.maximumSize(512).weakKeys().build();
+	// "Click to buy for 👑45!": a shop's price, with the crown before the amount and no label after it
+	private static final Pattern PURCHASE = Pattern.compile("^Click to buy for\\s*(\\D*?)\\s*(" + NUMBER.pattern() + ")");
+	// Shares the display cache with the labels, which are words of the lore and never this
+	private static final String PURCHASE_KEY = "\0purchase";
 	private static final Pattern DURATION_PART = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*([sm])", Pattern.CASE_INSENSITIVE);
 	private static final Pattern EFFECT_DURATION = Pattern.compile("\\bfor\\s+(\\d+(?:[.,]\\d+)?)\\s+seconds\\b", Pattern.CASE_INSENSITIVE);
 
@@ -73,17 +77,44 @@ public final class LoreValueParser {
 		return -1;
 	}
 
+	public static Display findPurchase(ItemStack stack) {
+		ItemLore lore = stack.get(DataComponents.LORE);
+		if (lore == null) {
+			return null;
+		}
+		Map<String, Display> displays = displays(lore);
+		if (displays.containsKey(PURCHASE_KEY)) {
+			return displays.get(PURCHASE_KEY);
+		}
+		Display display = null;
+		for (Component line : lore.lines()) {
+			Matcher purchase = PURCHASE.matcher(line.getString().strip());
+			if (purchase.lookingAt()) {
+				display = new Display(purchase.group(1), purchase.group(2), new BigDecimal(purchase.group(2).replace(",", "")));
+				break;
+			}
+		}
+		displays.put(PURCHASE_KEY, display);
+		return display;
+	}
+
+	private static Map<String, Display> displays(ItemLore lore) {
+		Map<String, Display> displays = DISPLAYS.getIfPresent(lore);
+		if (displays == null) {
+			displays = new HashMap<>();
+			DISPLAYS.put(lore, displays);
+		}
+		return displays;
+	}
+
 	public static Display findDisplay(ItemStack stack, String label) {
 		ItemLore lore = stack.get(DataComponents.LORE);
 		if (lore == null) {
 			return null;
 		}
 
-		Map<String, Display> displays = DISPLAYS.getIfPresent(lore);
-		if (displays == null) {
-			displays = new HashMap<>();
-			DISPLAYS.put(lore, displays);
-		} else if (displays.containsKey(label)) {
+		Map<String, Display> displays = displays(lore);
+		if (displays.containsKey(label)) {
 			return displays.get(label);
 		}
 

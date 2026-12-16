@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.mixin;
 
+import com.seniors.ravengardplus.client.item.BlockedItems;
 import com.seniors.ravengardplus.client.item.IgnoredItems;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -18,7 +19,7 @@ public abstract class ContainerScreenIgnoreMixin {
 
 	@Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
 	private void ravengardPlus$ignoreHoveredItem(KeyEvent event, CallbackInfoReturnable<Boolean> callbackInfo) {
-		if (IgnoredItems.handleKey(event, hoveredSlot)) {
+		if (IgnoredItems.handleKey(event, hoveredSlot) || BlockedItems.handleKey(event, hoveredSlot)) {
 			callbackInfo.setReturnValue(true);
 		}
 	}

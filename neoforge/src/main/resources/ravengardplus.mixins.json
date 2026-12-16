@@ -14,6 +14,8 @@
 		"MouseHandlerMixin",
 		"ChatComponentMixin",
 		"ContainerScreenIgnoreMixin",
+		"RarityBackgroundMixin",
+		"BlockedItemDropMixin",
 		"UpgradeIndicatorMixin",
 		"GuiGraphicsExtractorMixin",
 		"InventoryScreenMixin",

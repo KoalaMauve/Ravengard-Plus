@@ -221,7 +221,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		return stat.percentage() ? stat.type() + "%" : stat.type();
 	}
 
-	// NaN when the item doesn't have the stat
 	private static double statValue(WikiItem item, String key) {
 		double total = Double.NaN;
 		for (Stat stat : item.item().stats()) {
@@ -359,6 +358,10 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 
 		graphics.text(font, Component.translatable(shown.size() == 1 ? "ravengard-plus.wiki.count.one" : "ravengard-plus.wiki.count", shown.size()), left + PAD,
 				footerY() + 4, MUTED, false);
+		boolean canRefresh = !ItemWiki.isLoading() && ItemWiki.cooldownMillis() == 0;
+		boolean refreshHovered = idle && canRefresh && inside(mouseX, mouseY, refreshX(), footerY(), refreshWidth(), BAR_HEIGHT);
+		VersionCompat.blitSprite(graphics, TAB, refreshX(), footerY(), refreshWidth(), BAR_HEIGHT);
+		graphics.text(font, refreshLabel(), refreshX() + 6, footerY() + 4, refreshHovered ? TEXT : canRefresh ? SECONDARY : MUTED, false);
 
 		if (hovered != null) {
 			graphics.setTooltipForNextFrame(font, hovered.item().stack(), mouseX, mouseY);
@@ -558,7 +561,7 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			clickDetails(mouseX, mouseY);
 			return true;
 		}
-		searching = dropdown == null && inside(mouseX, mouseY, searchX(), barY(), SEARCH_WIDTH, BAR_HEIGHT);
+		setSearching(dropdown == null && inside(mouseX, mouseY, searchX(), barY(), SEARCH_WIDTH, BAR_HEIGHT));
 		if (searching) {
 			return true;
 		}
@@ -569,7 +572,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			if (inside(mouseX, mouseY, buttonX(dropdown), dropdownY() + 2, dropdownWidth(), rows * OPTION_HEIGHT)) {
 				select(dropdown, options.get(row + dropdownScroll).value());
 			}
-			// A click outside the open list only closes it, unless it opens another list
 			Dropdown closed = dropdown;
 			dropdown = null;
 			for (Dropdown other : Dropdown.values()) {
@@ -586,6 +588,10 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 				dropdownScroll = 0;
 				return true;
 			}
+		}
+		if (inside(mouseX, mouseY, refreshX(), footerY(), refreshWidth(), BAR_HEIGHT)) {
+			ItemWiki.fetch();
+			return true;
 		}
 		if (inside(mouseX, mouseY, orderX(), footerY(), ORDER_WIDTH, BAR_HEIGHT)) {
 			descending = !descending;
@@ -633,7 +639,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		boolean onTile = (mouseX - variantsX()) % STEP < TILE && (mouseY - variantsY()) % STEP < TILE;
 		if (onTile && index < selected.variants().size()) {
 			Find variant = selected.variants().get(index);
-			// A second click on the shown variant goes back to the item itself
 			show(variant == shownFind ? selected.item() : variant);
 		}
 	}
@@ -669,7 +674,7 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		if (searching) {
 			if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN
 					|| event.key() == InputConstants.KEY_NUMPADENTER) {
-				searching = false;
+				setSearching(false);
 			} else if (event.key() == InputConstants.KEY_BACKSPACE && !query.isEmpty()) {
 				search(query.substring(0, query.offsetByCodePoints(query.length(), -1)));
 			}
@@ -679,7 +684,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			onClose();
 			return true;
 		}
-		// Escape steps back out of an open list or item before it closes the wiki
 		if (event.key() == InputConstants.KEY_ESCAPE && (dropdown != null || selected != null)) {
 			if (dropdown != null) {
 				dropdown = null;
@@ -700,6 +704,12 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			search(query + event.codepointAsString());
 		}
 		return true;
+	}
+
+	// The window only sends typed characters while a focused field has started text input
+	private void setSearching(boolean searching) {
+		this.searching = searching;
+		minecraft.onTextInputFocusChange(this, searching);
 	}
 
 	private void search(String text) {
@@ -747,7 +757,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		return font.width(buttonLabel(which)) + 12;
 	}
 
-	// The filters line up from the left of the top bar, and the sort sits in the footer beside its order
 	private int buttonX(Dropdown which) {
 		return switch (which) {
 			case CLASS -> left + PAD;
@@ -755,6 +764,24 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 			case TAG -> buttonX(Dropdown.RARITY) + buttonWidth(Dropdown.RARITY) + GAP;
 			case SORT -> orderX() - GAP - buttonWidth(Dropdown.SORT);
 		};
+	}
+
+	private Component refreshLabel() {
+		long cooldown = ItemWiki.cooldownMillis();
+		if (ItemWiki.isLoading()) {
+			return Component.translatable("ravengard-plus.wiki.refreshing");
+		}
+		return cooldown > 0 ? Component.translatable("ravengard-plus.wiki.refresh.cooldown", (cooldown + 999) / 1000)
+				: Component.translatable("ravengard-plus.wiki.refresh");
+	}
+
+	// The label's width changes with the countdown, so the button grows left of the sort instead of moving it
+	private int refreshWidth() {
+		return font.width(refreshLabel()) + 12;
+	}
+
+	private int refreshX() {
+		return buttonX(Dropdown.SORT) - GAP - refreshWidth();
 	}
 
 	private int buttonY(Dropdown which) {
@@ -850,7 +877,6 @@ public class ItemWikiScreen extends BestiaryScreenBase {
 		return wellY() + STAGE_HEIGHT + 8;
 	}
 
-	// Pack file names like magic_sword become Magic sword
 	private static String label(String name) {
 		String words = name.replace('_', ' ');
 		return words.isEmpty() ? words : words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);

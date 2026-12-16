@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -37,6 +38,8 @@ public final class ItemWiki {
 	// New items reach the server as players find them, so the list is fetched again after a while
 	private static final long REFRESH_MILLIS = 10 * 60 * 1000;
 	private static final long RETRY_MILLIS = 60 * 1000;
+	// The server turns away a player's fetches closer together than this
+	private static final long COOLDOWN_MILLIS = 60 * 1000;
 
 	private static KeyMapping key;
 	private static boolean openRequested;
@@ -44,8 +47,10 @@ public final class ItemWiki {
 	private static boolean loaded;
 	private static boolean failed;
 	private static long nextRefresh;
+	private static long lastFetch = -COOLDOWN_MILLIS;
+	// A player found an item the server didn't have yet
+	private static boolean stale;
 	private static List<WikiItem> items = List.of();
-	// Player names by account, empty when the lookup failed
 	private static final Map<UUID, String> names = new HashMap<>();
 	private static final Set<UUID> askedNames = new HashSet<>();
 
@@ -95,7 +100,6 @@ public final class ItemWiki {
 		return failed && !loaded;
 	}
 
-	// Null until the lookup comes back
 	public static @Nullable String playerName(UUID id) {
 		if (askedNames.add(id)) {
 			Minecraft client = Minecraft.getInstance();
@@ -106,11 +110,31 @@ public final class ItemWiki {
 		return names.get(id);
 	}
 
+	public static boolean isLoading() {
+		return loading;
+	}
+
+	public static long cooldownMillis() {
+		return Math.max(0, lastFetch + COOLDOWN_MILLIS - System.currentTimeMillis());
+	}
+
+	public static void markStale() {
+		stale = true;
+	}
+
 	public static void refresh() {
-		if (loading || System.currentTimeMillis() < nextRefresh) {
+		if (System.currentTimeMillis() >= nextRefresh) {
+			fetch();
+		}
+	}
+
+	public static void fetch() {
+		if (loading || cooldownMillis() > 0) {
 			return;
 		}
 		loading = true;
+		stale = false;
+		lastFetch = System.currentTimeMillis();
 		Telemetry.post("/v1/items/wiki", new JsonObject(), result -> {
 			loading = false;
 			Minecraft client = Minecraft.getInstance();
@@ -132,7 +156,7 @@ public final class ItemWiki {
 						variants.add(find(item, variant.getAsJsonObject(), ops));
 					}
 					parsed.add(new WikiItem(find(item, json, ops), strings(json.getAsJsonArray("classes")),
-							strings(json.getAsJsonArray("tags")), List.copyOf(variants), blueprint(json.get("blueprint"))));
+							strings(json.getAsJsonArray("tags")), byVaryingStats(variants), blueprint(json.get("blueprint"))));
 				} catch (RuntimeException e) {
 					LOGGER.info("Ravengard Plus skipped an item wiki entry: {}", e.toString());
 				}
@@ -142,6 +166,30 @@ public final class ItemWiki {
 			failed = false;
 			nextRefresh = System.currentTimeMillis() + REFRESH_MILLIS;
 		});
+	}
+
+	// Reforging rolls some stats, like a weapon's damage, and leaves the rest alone, so variants are ordered by the
+	// stats that differ between them, in lore order and highest first. Ties keep the order they were first seen in.
+	private static List<Find> byVaryingStats(List<Find> variants) {
+		if (variants.size() < 2) {
+			return List.copyOf(variants);
+		}
+		Comparator<Find> order = null;
+		Set<String> compared = new HashSet<>();
+		for (Stat stat : variants.getFirst().stats()) {
+			String type = stat.type();
+			if (!compared.add(type) || variants.stream().allMatch(variant -> amount(variant, type) == stat.amount())) {
+				continue;
+			}
+			Comparator<Find> byStat = Comparator.comparingDouble((Find variant) -> amount(variant, type)).reversed();
+			order = order == null ? byStat : order.thenComparing(byStat);
+		}
+		return order == null ? List.copyOf(variants) : variants.stream().sorted(order).toList();
+	}
+
+	private static double amount(Find find, String type) {
+		return find.stats().stream().filter(stat -> stat.type().equals(type)).mapToDouble(Stat::amount)
+				.findFirst().orElse(Double.NEGATIVE_INFINITY);
 	}
 
 	// Servers from before blueprints don't send the field
@@ -197,6 +245,10 @@ public final class ItemWiki {
 	}
 
 	public static void tick(Minecraft client) {
+		// Players who never opened the wiki don't need it again
+		if (stale && loaded && client.level != null) {
+			fetch();
+		}
 		if (key != null) {
 			while (key.consumeClick()) {
 				openRequested = true;

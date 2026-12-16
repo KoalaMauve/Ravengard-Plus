@@ -59,6 +59,14 @@ processResources {
 	from('../src/main/resources/assets') {
 		into 'assets'
 	}
+
+	if (project.hasProperty('post_vertex_shader')) {
+		def postVertexShader = project.property('post_vertex_shader')
+		inputs.property 'post_vertex_shader', postVertexShader
+		filesMatching('**/minecraft/post_effect/*.json') {
+			filter { String line -> line.replace('minecraft:core/screentriangle', postVertexShader) }
+		}
+	}
 }
 
 tasks.withType(JavaCompile).configureEach {

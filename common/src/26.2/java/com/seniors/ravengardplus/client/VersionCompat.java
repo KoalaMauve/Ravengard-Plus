@@ -30,4 +30,8 @@ public final class VersionCompat {
 	public static SimpleSoundInstance uiSound(Holder<SoundEvent> sound) {
 		return SimpleSoundInstance.forUI(sound, 1.0F);
 	}
+
+	public static SimpleSoundInstance uiSound(Holder<SoundEvent> sound, float volume) {
+		return SimpleSoundInstance.forUI(sound.value(), 1.0F, volume);
+	}
 }

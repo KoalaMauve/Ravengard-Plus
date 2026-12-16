@@ -1,5 +1,6 @@
 package com.seniors.ravengardplus.client.mixin;
 
+import com.seniors.ravengardplus.client.accessory.AccessorySlotHint;
 import com.seniors.ravengardplus.client.item.InventoryTotal;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -13,5 +14,6 @@ public class InventoryScreenMixin {
 	@Inject(method = "extractLabels", at = @At("TAIL"))
 	private void ravengardPlus$drawInventoryTotal(GuiGraphicsExtractor graphics, CallbackInfo callbackInfo) {
 		InventoryTotal.draw(graphics);
+		AccessorySlotHint.draw(graphics, ((InventoryScreen) (Object) this).getMenu());
 	}
 }

@@ -3,6 +3,7 @@ package com.seniors.ravengardplus.client.config;
 import com.seniors.ravengardplus.client.RavengardPlusClient;
 import com.seniors.ravengardplus.client.ability.AbilityCooldownTracker;
 import com.seniors.ravengardplus.client.bestiary.Bestiary;
+import com.seniors.ravengardplus.client.item.BlockedItems;
 import com.seniors.ravengardplus.client.telemetry.Telemetry;
 import dev.isxander.yacl3.api.ButtonOption;
 import dev.isxander.yacl3.api.ConfigCategory;
@@ -34,9 +35,11 @@ public class RavengardConfig {
 	private static final Color DEFAULT_ARMOR_UPGRADE_COLOR = new Color(0x55FF7F);
 	private static final Color DEFAULT_ACCESSORY_UPGRADE_COLOR = new Color(0x55D6FF);
 	private static final Color DEFAULT_DOOR_COLOR = new Color(0xFFAA00);
+	private static final Color DEFAULT_DEFENSE_COLOR = new Color(0x5FEC7B);
 	private static final int DEFAULT_DOOR_RANGE = 24;
 	private static final String DEFAULT_ABILITY_SOUND = "minecraft:block.note_block.pling";
 	private static final String DEFAULT_PING_SOUND = "minecraft:block.note_block.bell";
+	private static final String DEFAULT_BLOCKED_ITEM_SOUND = "minecraft:block.anvil.break";
 
 	public static final ConfigClassHandler<RavengardConfig> HANDLER = ConfigClassHandler
 			.createBuilder(RavengardConfig.class)
@@ -60,7 +63,19 @@ public class RavengardConfig {
 	public Color crownValueOverlayGlyphColor = DEFAULT_CROWN_GLYPH_COLOR;
 
 	@SerialEntry
+	public boolean salvageMarkEnabled = true;
+
+	@SerialEntry
 	public boolean inventoryTotalEnabled = true;
+
+	@SerialEntry
+	public boolean defenseTotalEnabled = true;
+
+	@SerialEntry
+	public boolean defenseTotalShowIcon = true;
+
+	@SerialEntry
+	public Color defenseTotalColor = DEFAULT_DEFENSE_COLOR;
 
 	@SerialEntry
 	public boolean crownReplacementEnabled = true;
@@ -70,6 +85,15 @@ public class RavengardConfig {
 
 	@SerialEntry
 	public List<String> crownReplacementIgnoredItems = new ArrayList<>();
+
+	@SerialEntry
+	public List<String> blockedItems = new ArrayList<>();
+
+	@SerialEntry
+	public String blockedItemSound = DEFAULT_BLOCKED_ITEM_SOUND;
+
+	@SerialEntry
+	public int blockedItemSoundVolume = 50;
 
 	@SerialEntry
 	public boolean mostValuableHighlightEnabled = true;
@@ -91,6 +115,9 @@ public class RavengardConfig {
 
 	@SerialEntry
 	public Color accessoryUpgradeColor = DEFAULT_ACCESSORY_UPGRADE_COLOR;
+
+	@SerialEntry
+	public boolean accessorySlotHintEnabled = true;
 
 	@SerialEntry
 	public boolean abilityCooldownEnabled = true;
@@ -170,6 +197,20 @@ public class RavengardConfig {
 						.values(BuiltInRegistries.SOUND_EVENT.keySet().stream().map(Object::toString).sorted().toList())
 						.allowAnyValue(false))
 				.build();
+		Option<String> blockedSoundOption = Option.<String>createBuilder()
+				.name(Component.translatable("ravengard-plus.config.blocked_item_sound"))
+				.description(OptionDescription.of(Component.translatable("ravengard-plus.config.ability_cooldown_sound.description")))
+				.binding(DEFAULT_BLOCKED_ITEM_SOUND, () -> config.blockedItemSound, value -> config.blockedItemSound = value)
+				.controller(option -> DropdownStringControllerBuilder.create(option)
+						.values(BuiltInRegistries.SOUND_EVENT.keySet().stream().map(Object::toString).sorted().toList())
+						.allowAnyValue(false))
+				.build();
+		Option<Integer> blockedVolumeOption = Option.<Integer>createBuilder()
+				.name(Component.translatable("ravengard-plus.config.blocked_item_volume"))
+				.binding(50, () -> config.blockedItemSoundVolume, value -> config.blockedItemSoundVolume = value)
+				.controller(option -> IntegerSliderControllerBuilder.create(option).range(0, 100).step(5)
+						.formatValue(value -> Component.literal(value + "%")))
+				.build();
 
 		ConfigCategory.Builder category = ConfigCategory.createBuilder()
 						.name(Component.translatable("ravengard-plus.config.crowns"))
@@ -195,10 +236,32 @@ public class RavengardConfig {
 								.controller(ColorControllerBuilder::create)
 								.build())
 						.option(Option.<Boolean>createBuilder()
+								.name(Component.translatable("ravengard-plus.config.salvage_mark"))
+								.description(OptionDescription.of(Component.translatable("ravengard-plus.config.salvage_mark.description")))
+								.binding(true, () -> config.salvageMarkEnabled, value -> config.salvageMarkEnabled = value)
+								.controller(BooleanControllerBuilder::create)
+								.build())
+						.option(Option.<Boolean>createBuilder()
 								.name(Component.translatable("ravengard-plus.config.inventory_total"))
 								.description(OptionDescription.of(Component.translatable("ravengard-plus.config.inventory_total.description")))
 								.binding(true, () -> config.inventoryTotalEnabled, value -> config.inventoryTotalEnabled = value)
 								.controller(BooleanControllerBuilder::create)
+								.build())
+						.option(Option.<Boolean>createBuilder()
+								.name(Component.translatable("ravengard-plus.config.defense_total"))
+								.description(OptionDescription.of(Component.translatable("ravengard-plus.config.defense_total.description")))
+								.binding(true, () -> config.defenseTotalEnabled, value -> config.defenseTotalEnabled = value)
+								.controller(BooleanControllerBuilder::create)
+								.build())
+						.option(Option.<Boolean>createBuilder()
+								.name(Component.translatable("ravengard-plus.config.defense_total_icon"))
+								.binding(true, () -> config.defenseTotalShowIcon, value -> config.defenseTotalShowIcon = value)
+								.controller(BooleanControllerBuilder::create)
+								.build())
+						.option(Option.<Color>createBuilder()
+								.name(Component.translatable("ravengard-plus.config.defense_total_color"))
+								.binding(DEFAULT_DEFENSE_COLOR, () -> config.defenseTotalColor, value -> config.defenseTotalColor = value)
+								.controller(ColorControllerBuilder::create)
 								.build())
 						.option(Option.<Boolean>createBuilder()
 								.name(Component.translatable("ravengard-plus.config.crown_replacement"))
@@ -231,6 +294,26 @@ public class RavengardConfig {
 								.name(Component.translatable("ravengard-plus.config.most_valuable_highlight_color"))
 								.binding(DEFAULT_MOST_VALUABLE_COLOR, () -> config.mostValuableHighlightColor, value -> config.mostValuableHighlightColor = value)
 								.controller(ColorControllerBuilder::create)
+								.build())
+						.group(OptionGroup.createBuilder()
+								.name(Component.translatable("ravengard-plus.config.blocked_items"))
+								.description(OptionDescription.of(Component.translatable("ravengard-plus.config.blocked_items.description")))
+								.option(blockedSoundOption)
+								.option(blockedVolumeOption)
+								.option(ButtonOption.createBuilder()
+										.name(Component.translatable("ravengard-plus.config.blocked_item_preview"))
+										.text(Component.translatable("ravengard-plus.config.preview"))
+										.action((screen, button) -> BlockedItems.playSound(blockedSoundOption.pendingValue(), blockedVolumeOption.pendingValue()))
+										.build())
+								.option(ButtonOption.createBuilder()
+										.name(Component.translatable("ravengard-plus.config.blocked_items_clear"))
+										.text(Component.translatable("ravengard-plus.config.clear"))
+										.description(OptionDescription.of(Component.translatable("ravengard-plus.config.blocked_items_clear.description")))
+										.action((screen, button) -> {
+											config.blockedItems.clear();
+											HANDLER.save();
+										})
+										.build())
 								.build());
 
 		YetAnotherConfigLib.Builder builder = YetAnotherConfigLib.createBuilder()
@@ -265,6 +348,12 @@ public class RavengardConfig {
 										.name(Component.translatable("ravengard-plus.config.accessory_upgrade_color"))
 										.binding(DEFAULT_ACCESSORY_UPGRADE_COLOR, () -> config.accessoryUpgradeColor, value -> config.accessoryUpgradeColor = value)
 										.controller(ColorControllerBuilder::create)
+										.build())
+								.option(Option.<Boolean>createBuilder()
+										.name(Component.translatable("ravengard-plus.config.accessory_slot_hint"))
+										.description(OptionDescription.of(Component.translatable("ravengard-plus.config.accessory_slot_hint.description")))
+										.binding(true, () -> config.accessorySlotHintEnabled, value -> config.accessorySlotHintEnabled = value)
+										.controller(BooleanControllerBuilder::create)
 										.build())
 								.build())
 						.build())

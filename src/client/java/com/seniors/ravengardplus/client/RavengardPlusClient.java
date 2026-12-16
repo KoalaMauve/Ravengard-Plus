@@ -7,13 +7,18 @@ import com.seniors.ravengardplus.client.ability.AbilityCooldownTracker;
 import com.seniors.ravengardplus.client.armor.ArmorUpgradeDetector;
 import com.seniors.ravengardplus.client.config.RavengardConfig;
 import com.seniors.ravengardplus.client.debug.EntityInspector;
+import com.seniors.ravengardplus.client.debug.MenuInspector;
 import com.seniors.ravengardplus.client.door.DoorTracker;
 import com.seniors.ravengardplus.client.item.CrownReplacementDetector;
+import com.seniors.ravengardplus.client.item.BlockedItems;
 import com.seniors.ravengardplus.client.item.IgnoredItems;
 import com.seniors.ravengardplus.client.minimap.MinimapReader;
+import com.seniors.ravengardplus.client.salvage.SalvageAdvisor;
+import com.seniors.ravengardplus.client.salvage.SalvageDetector;
 import com.seniors.ravengardplus.client.ping.PingWheel;
 import com.seniors.ravengardplus.client.bestiary.Bestiary;
 import com.seniors.ravengardplus.client.bestiary.CreatureRenderer;
+import com.seniors.ravengardplus.client.telemetry.BossPortalTracker;
 import com.seniors.ravengardplus.client.telemetry.ItemCatalog;
 import com.seniors.ravengardplus.client.telemetry.UploadQueue;
 import com.seniors.ravengardplus.client.team.TeammateGlowTracker;
@@ -58,6 +63,11 @@ public class RavengardPlusClient implements ClientModInitializer {
 				InputConstants.KEY_H,
 				category
 		)));
+		BlockedItems.setKey(KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.ravengard-plus.block_item",
+				InputConstants.KEY_X,
+				category
+		)));
 		PingWheel.setKey(KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.ravengard-plus.ping",
 				InputConstants.Type.MOUSE,
@@ -84,6 +94,9 @@ public class RavengardPlusClient implements ClientModInitializer {
 				ClientCommands.literal("rgp").then(ClientCommands.literal("entity").executes(command -> {
 					EntityInspector.inspect(command.getSource().getClient(), command.getSource()::sendFeedback);
 					return 1;
+				})).then(ClientCommands.literal("menu").executes(command -> {
+					MenuInspector.toggle(command.getSource()::sendFeedback);
+					return 1;
 				})).then(ClientCommands.literal("bestiary").requires(source -> Bestiary.ENABLED).executes(command -> {
 					Bestiary.requestOpen();
 					return 1;
@@ -93,15 +106,22 @@ public class RavengardPlusClient implements ClientModInitializer {
 				}))
 		));
 		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> IgnoredItems.appendTooltip(stack, lines));
+		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> BlockedItems.appendTooltip(stack, lines));
+		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> SalvageAdvisor.appendTooltip(stack, lines));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> AbilityCooldownTracker.onGameMessage(message.getString()));
 		ClientTickEvents.START_CLIENT_TICK.register(Ravengard::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(AbilityCooldownTracker::tick);
+		ClientTickEvents.START_CLIENT_TICK.register(BlockedItems::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(MinimapReader::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(MenuInspector::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(SalvageDetector::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(SalvageAdvisor::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(TeammateGlowTracker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(DoorTracker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(PingWheel::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(UpdateChecker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(ItemCatalog::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(BossPortalTracker::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> UploadQueue.tick());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RavengardConfig config = RavengardConfig.HANDLER.instance();
@@ -122,7 +142,7 @@ public class RavengardPlusClient implements ClientModInitializer {
 			ArmorUpgradeDetector.update(client.player, candidates, armorUpgrades);
 			AccessoryUpgradeDetector.update(inventory, candidates, accessoryUpgrades);
 			AbstractContainerMenu openContainer = containerScreen == null || containerScreen.getMenu() == client.player.inventoryMenu
-					? null : containerScreen.getMenu();
+					|| Ravengard.isSalvagingMenu(containerScreen) ? null : containerScreen.getMenu();
 			CrownReplacementDetector.updateMostValuable(inventory, openContainer, inside && config.mostValuableHighlightEnabled);
 			CrownReplacementDetector.update(
 					inventory,

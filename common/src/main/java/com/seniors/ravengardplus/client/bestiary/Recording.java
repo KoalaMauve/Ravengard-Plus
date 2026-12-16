@@ -40,7 +40,6 @@ final class Recording {
 		this.lastPoses = new int[shape.displays().size()][];
 	}
 
-	// False once the clip is over
 	boolean tick() {
 		List<Display.ItemDisplay> displays = shape.displays();
 		if (tick > MAX_TICKS || values > MAX_VALUES || displays.stream().anyMatch(Entity::isRemoved)) {
@@ -88,7 +87,6 @@ final class Recording {
 		return body;
 	}
 
-	// Where the whole creature moved since the clip started, in the frame it faced back then
 	private int[] root(Display.ItemDisplay reference) {
 		Vec3 delta = reference.position().subtract(origin);
 		Vector3f moved = new Quaternionf().rotationY((float) Math.toRadians(originYaw))

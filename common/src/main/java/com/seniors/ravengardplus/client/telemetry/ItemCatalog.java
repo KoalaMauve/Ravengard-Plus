@@ -9,6 +9,7 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.JsonOps;
 import com.seniors.ravengardplus.client.Ravengard;
 import com.seniors.ravengardplus.client.ScreenCompat;
+import com.seniors.ravengardplus.client.wiki.ItemWiki;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -26,6 +27,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import org.slf4j.Logger;
 
@@ -50,7 +52,7 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// Items and level rewards go to the server once each: their data is hashed, the server says which hashes it
+// Items, level rewards, salvage results and boss portals go to the server once each: their data is hashed, the server says which hashes it
 // lacks, and only those are uploaded
 public final class ItemCatalog {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -88,12 +90,13 @@ public final class ItemCatalog {
 
 	private static final Tracker items = new Tracker("items");
 	private static final Tracker rewards = new Tracker("rewards");
+	private static final Tracker salvage = new Tracker("salvage");
+	private static final Tracker portals = new Tracker("portals");
 	private static int ticks;
 
 	private static final class Tracker {
 		private final String kind;
 		private final Path file;
-		// The day the server answered for each hash, either it had it or it was uploaded
 		private final Map<String, Long> known = new HashMap<>();
 		private final Map<String, String> waiting = new LinkedHashMap<>();
 		private boolean checking;
@@ -117,6 +120,8 @@ public final class ItemCatalog {
 		}
 		load(items);
 		load(rewards);
+		load(salvage);
+		load(portals);
 		RegistryOps<JsonElement> ops = client.level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
 		Inventory inventory = client.player.getInventory();
 		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
@@ -138,8 +143,26 @@ public final class ItemCatalog {
 		}
 		check(items);
 		check(rewards);
+		check(salvage);
+		check(portals);
 		save(items);
 		save(rewards);
+		save(salvage);
+		save(portals);
+	}
+
+	public static void offerSalvage(String itemId, Map<String, Integer> materials) {
+		JsonArray list = new JsonArray();
+		materials.forEach((label, amount) -> {
+			JsonObject material = new JsonObject();
+			material.addProperty("label", label);
+			material.addProperty("amount", amount);
+			list.add(material);
+		});
+		JsonObject data = new JsonObject();
+		data.addProperty("id", itemId);
+		data.add("materials", list);
+		offer(salvage, canonical(data).toString());
 	}
 
 	private static void load(Tracker tracker) {
@@ -269,7 +292,6 @@ public final class ItemCatalog {
 		return lines == lore ? lore : List.copyOf(lines);
 	}
 
-	// The last line with text before end, or -1
 	private static int lastText(List<Component> lines, int end) {
 		int last = end - 1;
 		while (last >= 0 && text(lines.get(last)).isEmpty()) {
@@ -286,7 +308,18 @@ public final class ItemCatalog {
 	// tab and nametag use without one. Servers can list made-up entries in the tab, so entries showing the player's
 	// name count too, after the player's own. Which glyph is which class comes from the pack's font, so new classes
 	// or moved glyphs need no update here.
-	private static String playerClass(Minecraft client) {
+	// Positions are rounded so the same portal hashes the same on every visit
+	public static void offerPortal(String dimension, String model, Vec3 position) {
+		JsonObject data = new JsonObject();
+		data.addProperty("dimension", dimension);
+		data.addProperty("model", model);
+		data.addProperty("x", Math.round(position.x * 100) / 100.0);
+		data.addProperty("y", Math.round(position.y * 100) / 100.0);
+		data.addProperty("z", Math.round(position.z * 100) / 100.0);
+		offer(portals, canonical(data).toString());
+	}
+
+	public static String playerClass(Minecraft client) {
 		Map<Integer, String> icons = classIcons(client);
 		List<Component> names = new ArrayList<>();
 		names.add(client.player.getDisplayName());
@@ -360,7 +393,6 @@ public final class ItemCatalog {
 		return value == null ? null : new TypedDataComponent<>(type, value).encodeValue(ops).result().orElse(null);
 	}
 
-	// Present but holding nothing, like an attack animation of {}
 	private static boolean isEmpty(JsonElement value) {
 		return value.isJsonNull()
 				|| value.isJsonObject() && value.getAsJsonObject().isEmpty()
@@ -443,6 +475,8 @@ public final class ItemCatalog {
 				sent.forEach(tracker.known::remove);
 				tracker.dirty = true;
 				LOGGER.info("Ravengard Plus couldn't upload {} {}", sent.size(), tracker.kind);
+			} else if (tracker == items && result.has("stored") && result.get("stored").getAsInt() > 0) {
+				ItemWiki.markStale();
 			}
 		});
 	}
